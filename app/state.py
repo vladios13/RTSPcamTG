@@ -6,6 +6,7 @@ from collections import deque
 
 import json
 import logging
+import logging.handlers
 import sys
 import threading
 
@@ -79,7 +80,7 @@ def init():
     logFormatter = logging.Formatter("%(asctime)s [%(threadName)-12.12s] [%(levelname)-5.5s]  %(message)s")
     logger.setLevel(getattr(logging, str(config.get('log_level', 'INFO')).upper(), logging.INFO))
 
-    fileHandler = logging.FileHandler('ultracam.log')
+    fileHandler = logging.handlers.RotatingFileHandler('camtgrtsp.log', maxBytes=10 * 1024 * 1024, backupCount=3, encoding='utf-8')
     fileHandler.setFormatter(logFormatter)
     logger.addHandler(fileHandler)
 
