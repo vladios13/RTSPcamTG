@@ -209,6 +209,11 @@
           <label class="form-label" for="edit-url">RTSP URL</label>
           <input type="text" class="form-control" id="edit-url" autocomplete="off">
         </div>
+        <div class="mt-3">
+          <label class="form-label" for="edit-height">{{ t('config.min_height') }}</label>
+          <input type="number" class="form-control" id="edit-height" min="0" step="1" required aria-describedby="height-help">
+          <div class="form-text" id="height-help">{{ t('config.height_help') }}</div>
+        </div>
         <div class="text-danger small mt-2 d-none" id="edit-cam-error"></div>
       </div>
       <div class="modal-footer">
@@ -254,18 +259,20 @@ document.addEventListener('DOMContentLoaded', function() {
       // config may hold a lang with no lang/*.json — otherwise the select is empty and saves ''
       if (langSel.selectedIndex < 0) langSel.value = {{ t('lang.code')|tojson }};
       (data.streams || []).forEach(function(item) {
-        addStreamRow(item.label, item.url, item.detect_in_polygon || null);
+        addStreamRow(item);
       });
     });
 
   // ── Add stream row ──────────────────────────────────────
-  function addStreamRow(label, url, polygon) {
+  function addStreamRow(camera) {
+    var {label, url, detect_in_polygon: polygon} = camera;
     var badge = (polygon && polygon.length === 4)
       ? '<span class="badge text-bg-success ms-1">' + T.zone + '</span>'
       : '<span class="badge text-bg-secondary ms-1 badge-zone-empty">' + T.no_zone + '</span>';
 
     var div = document.createElement('div');
     div.className = 'stream-item';
+    div.camera = camera;
     div.dataset.label   = label;
     div.dataset.url     = url;
     div.dataset.polygon = (polygon && polygon.length) ? JSON.stringify(polygon) : '';
@@ -301,6 +308,7 @@ document.addEventListener('DOMContentLoaded', function() {
       document.getElementById('edit-original-label').value = item.dataset.label;
       document.getElementById('edit-label').value          = item.dataset.label;
       document.getElementById('edit-url').value            = item.dataset.url;
+      document.getElementById('edit-height').value = item.camera.min_box_height_px ?? 0;
       document.getElementById('edit-cam-error').classList.add('d-none');
       editCamModal.show();
     }
@@ -336,7 +344,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (!showError(errEl, validateStream(label, url, null))) return;
 
-    addStreamRow(label, url, null);
+    addStreamRow({label, url, ignore: []});
     document.getElementById('new-label').value = '';
     document.getElementById('new-url').value   = '';
   });
@@ -350,9 +358,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (!showError(errEl, validateStream(newLabel, newUrl, origLabel))) return;
 
+    var height = document.getElementById('edit-height');
+    if (!height.reportValidity()) return;
     if (activeLabel === origLabel) polygonModal.hide();
 
     var row = document.querySelector('.stream-item[data-label="' + origLabel + '"]');
+    row.camera.min_box_height_px = height.valueAsNumber;
     row.dataset.label = newLabel;
     row.dataset.url   = newUrl;
     row.querySelector('.zone-btn').dataset.label = newLabel;
@@ -376,12 +387,11 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     document.querySelectorAll('.stream-item').forEach(function(item) {
-      var streamObj = {
+      var streamObj = Object.assign({}, item.camera, {
         label: item.dataset.label,
         url:   item.dataset.url,
-        detect_in_polygon: [],
-        ignore: []
-      };
+        detect_in_polygon: []
+      });
       if (item.dataset.polygon) {
         try { streamObj.detect_in_polygon = JSON.parse(item.dataset.polygon); } catch(e) {}
       }
@@ -393,7 +403,10 @@ document.addEventListener('DOMContentLoaded', function() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(config)
     })
-    .then(function(r) { return r.json(); })
+    .then(function(r) {
+      if (!r.ok) throw new Error(T.err_save);
+      return r.json();
+    })
     .then(function() {
       var el = document.getElementById('save-ok');
       el.classList.add('visible');

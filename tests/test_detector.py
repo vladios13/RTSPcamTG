@@ -78,6 +78,11 @@ class TestApplyAlarmPolicy:
         decisions = detector.apply_alarm_policy('cam1', [self._det()], polygon)
         assert decisions[0]['status'] == 'outside_zone'
 
+    def test_min_height_is_inclusive_and_small_boxes_do_not_consume_antispam(self):
+        detections = [self._det(box=(100, 100, 20, h)) for h in (19.9, 20)]
+        decisions = detector.apply_alarm_policy('cam1', detections, None, min_box_height_px=20)
+        assert [d['status'] for d in decisions] == ['too_small', 'alert']
+
     def test_repeated_detection_is_suppressed(self):
         det = self._det()
         first = detector.apply_alarm_policy('cam1', [det], None)

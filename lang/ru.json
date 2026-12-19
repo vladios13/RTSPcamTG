@@ -45,6 +45,8 @@
   "config.clear": "Очистить",
   "config.save_zone": "Сохранить зону",
   "config.edit_camera": "Редактировать камеру",
+  "config.min_height": "Минимальная высота объекта, пиксели",
+  "config.height_help": "0 — фильтр отключён. Высота измеряется в исходном кадре.",
   "config.zone": "Зона",
   "config.no_zone": "Нет зоны",
   "config.edit": "Изменить",

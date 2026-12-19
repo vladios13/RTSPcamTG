@@ -95,8 +95,13 @@ def _restart_bot():
 @app.post('/config.save')
 async def configSave(request):
     bb = request.json
-    if not isinstance(bb, dict) or 'streams' not in bb:
+    if not isinstance(bb, dict) or not isinstance(bb.get('streams'), list):
         return response.json({'error': 'invalid config'}, status=400)
+    for i, camera in enumerate(bb['streams']):
+        if not isinstance(camera, dict):
+            return response.json({'error': f'invalid streams[{i}]'}, status=400)
+        for field in state.invalid_filter_fields(camera):
+            return response.json({'error': f'invalid streams[{i}].{field}'}, status=400)
     lang = bb.get('lang')
     if lang is not None and (not isinstance(lang, str) or lang not in languages()):
         return response.json({'error': 'unknown lang'}, status=400)

@@ -67,6 +67,12 @@ def handle_exception(exc_type, exc_value, exc_traceback):
     logger.error("Uncaught exception", exc_info=(exc_type, exc_value, exc_traceback))
 
 
+def invalid_filter_fields(stream):
+    height = stream.get('min_box_height_px', 0)
+    if type(height) is not int or height < 0:
+        yield 'min_box_height_px'
+
+
 def init():
     """Читает config.json и настраивает логирование. Вызывается из main.py первым делом."""
     global config
@@ -89,6 +95,18 @@ def init():
     logger.addHandler(consoleHandler)
 
     sys.excepthook = handle_exception
+
+    if not isinstance(config.get('streams'), list):
+        logger.warning('Invalid streams list, no cameras loaded')
+        config['streams'] = []
+    for stream in config['streams'][:]:
+        if not isinstance(stream, dict):
+            logger.warning('Skipping invalid camera entry')
+            config['streams'].remove(stream)
+            continue
+        for field in invalid_filter_fields(stream):
+            logger.warning('[%s] Invalid %s, using default', stream.get('label'), field)
+            del stream[field]
 
 
 def add_framestat(name, stat):

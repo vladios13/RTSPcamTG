@@ -205,12 +205,12 @@ def run_inference(image):
     ]
 
 
-def apply_alarm_policy(cam, detections, polygon):
+def apply_alarm_policy(cam, detections, polygon, *, min_box_height_px=0):
     """Решает, какие детекции алертить.
 
     Мутирует antispam-состояние через checkAlarm(), но не трогает диск/сеть.
     Возвращает детекции, дополненные 'point' и 'status':
-    'ignored' | 'suppressed' | 'alert' | 'outside_zone'.
+    'ignored' | 'too_small' | 'suppressed' | 'alert' | 'outside_zone'.
     """
     decisions = []
     for det in detections:
@@ -221,6 +221,8 @@ def apply_alarm_policy(cam, detections, polygon):
         if alarm_object_name in ignored_classes:
             state.logger.debug('Ignored: %s (in ignored_classes)', alarm_object_name)
             status = 'ignored'
+        elif h < min_box_height_px:
+            status = 'too_small'
         elif polygon is not None and not polygon.contains(Point(*point_loc)):
             state.logger.debug('Found %s outside detection zone, skipping', alarm_object_name)
             status = 'outside_zone'
@@ -285,7 +287,10 @@ def detect(stream):
     if stream.get('detect_in_polygon'):
         polygon = Polygon(stream['detect_in_polygon'])
 
-    decisions = apply_alarm_policy(name, detections, polygon)
+    decisions = apply_alarm_policy(
+        name, detections, polygon,
+        min_box_height_px=stream.get('min_box_height_px', 0),
+    )
 
     orgImage = frame
     for dec in decisions:

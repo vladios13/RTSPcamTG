@@ -45,6 +45,8 @@
   "config.clear": "Clear",
   "config.save_zone": "Save zone",
   "config.edit_camera": "Edit camera",
+  "config.min_height": "Minimum object height (px)",
+  "config.height_help": "0 disables the filter. Height is measured in the original frame.",
   "config.zone": "Zone",
   "config.no_zone": "No zone",
   "config.edit": "Edit",
