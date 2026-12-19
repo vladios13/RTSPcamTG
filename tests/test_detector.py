@@ -1,4 +1,5 @@
 import time
+from unittest.mock import Mock
 
 import numpy as np
 from shapely.geometry.polygon import Polygon
@@ -98,6 +99,34 @@ class TestApplyAlarmPolicy:
         decision, = detector.apply_alarm_policy('cam1', [det], zone, zone_anchor='bottom_center')
         assert decision['status'] == 'outside_zone'
         assert detector.apply_alarm_policy('cam1', [det], zone)[0]['status'] == 'alert'
+
+    def test_bottom_beyond_frame_uses_last_pixel_without_changing_antispam(self):
+        zone = Polygon([(0, 115), (200, 115), (200, 120), (0, 120)])
+        det = self._det(box=(100, 90, 20, 40))
+        decision, = detector.apply_alarm_policy(
+            'cam1', [det], zone, zone_anchor='bottom_center', frame_height=120,
+        )
+        assert decision['point'] == (110, 119)
+        assert decision['status'] == 'alert'
+        assert detector.notified[0]['point'] == (110, 110)
+
+    def test_detect_applies_stream_filters_and_frame_height(self, monkeypatch):
+        stream = {'label': 'cam1', 'min_box_height_px': 20, 'zone_anchor': 'bottom_center',
+                  'detect_in_polygon': [(0, 115), (200, 115), (200, 120), (0, 120)]}
+        monkeypatch.setattr(state, 'framebuffer', {'cam1': np.zeros((120, 200, 3), dtype=np.uint8)})
+        monkeypatch.setattr(state, 'stopDetection', False)
+        monkeypatch.setattr(detector, 'net', object())
+        detections = [self._det(box=(10, 100, 20, 18)), self._det()]
+        monkeypatch.setattr(detector, 'run_inference', lambda image: detections)
+        monkeypatch.setattr(detector, 'draw_prediction', Mock())
+        dispatch = Mock()
+        monkeypatch.setattr(detector, 'dispatch_alarm', dispatch)
+
+        detector.detect(stream)
+
+        decisions = dispatch.call_args.args[3]
+        assert [d['status'] for d in decisions] == ['too_small', 'alert']
+        assert decisions[1]['point'] == (110, 119)
 
     def test_anchor_without_zone_keeps_center(self):
         decision, = detector.apply_alarm_policy('cam1', [self._det()], None, zone_anchor='bottom_center')

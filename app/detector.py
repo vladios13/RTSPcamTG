@@ -205,7 +205,8 @@ def run_inference(image):
     ]
 
 
-def apply_alarm_policy(cam, detections, polygon, *, min_box_height_px=0, zone_anchor='center'):
+def apply_alarm_policy(cam, detections, polygon, *, min_box_height_px=0,
+                       zone_anchor='center', frame_height=None):
     """Решает, какие детекции алертить.
 
     Мутирует antispam-состояние через checkAlarm(), но не трогает диск/сеть.
@@ -218,7 +219,10 @@ def apply_alarm_policy(cam, detections, polygon, *, min_box_height_px=0, zone_an
         center = (round(x + w / 2), round(y + h / 2))
         zone_point = center
         if polygon is not None and zone_anchor == 'bottom_center':
-            zone_point = (center[0], round(y + h))
+            bottom = round(y + h)
+            if frame_height is not None:
+                bottom = min(bottom, frame_height - 1)
+            zone_point = (center[0], bottom)
         alarm_object_name = str(classes[det['class_id']])
 
         if alarm_object_name in ignored_classes:
@@ -294,6 +298,7 @@ def detect(stream):
         name, detections, polygon,
         min_box_height_px=stream.get('min_box_height_px', 0),
         zone_anchor=stream.get('zone_anchor', 'center'),
+        frame_height=image.shape[0],
     )
 
     orgImage = frame
