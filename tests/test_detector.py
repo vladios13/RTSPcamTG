@@ -83,6 +83,27 @@ class TestApplyAlarmPolicy:
         decisions = detector.apply_alarm_policy('cam1', detections, None, min_box_height_px=20)
         assert [d['status'] for d in decisions] == ['too_small', 'alert']
 
+    def test_feet_inside_center_outside(self):
+        zone = Polygon([(0, 115), (200, 115), (200, 150), (0, 150)])
+        det = self._det()
+        assert detector.apply_alarm_policy('cam1', [det], zone)[0]['status'] == 'outside_zone'
+        decision, = detector.apply_alarm_policy('cam1', [det], zone, zone_anchor='bottom_center')
+        assert decision['status'] == 'alert'
+        assert decision['point'] == (110, 120)
+        assert detector.notified[0]['point'] == (110, 110)
+
+    def test_feet_outside_center_inside(self):
+        zone = Polygon([(0, 0), (200, 0), (200, 115), (0, 115)])
+        det = self._det()
+        decision, = detector.apply_alarm_policy('cam1', [det], zone, zone_anchor='bottom_center')
+        assert decision['status'] == 'outside_zone'
+        assert detector.apply_alarm_policy('cam1', [det], zone)[0]['status'] == 'alert'
+
+    def test_anchor_without_zone_keeps_center(self):
+        decision, = detector.apply_alarm_policy('cam1', [self._det()], None, zone_anchor='bottom_center')
+        assert decision['status'] == 'alert'
+        assert decision['point'] == (110, 110)
+
     def test_repeated_detection_is_suppressed(self):
         det = self._det()
         first = detector.apply_alarm_policy('cam1', [det], None)

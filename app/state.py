@@ -71,6 +71,8 @@ def invalid_filter_fields(stream):
     height = stream.get('min_box_height_px', 0)
     if type(height) is not int or height < 0:
         yield 'min_box_height_px'
+    if stream.get('zone_anchor', 'center') not in ('center', 'bottom_center'):
+        yield 'zone_anchor'
 
 
 def init():

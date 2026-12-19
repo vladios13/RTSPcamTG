@@ -214,6 +214,13 @@
           <input type="number" class="form-control" id="edit-height" min="0" step="1" required aria-describedby="height-help">
           <div class="form-text" id="height-help">{{ t('config.height_help') }}</div>
         </div>
+        <div class="mt-3">
+          <label class="form-label" for="edit-anchor">{{ t('config.zone_anchor') }}</label>
+          <select class="form-select" id="edit-anchor">
+            <option value="center">{{ t('config.center') }}</option>
+            <option value="bottom_center">{{ t('config.bottom_center') }}</option>
+          </select>
+        </div>
         <div class="text-danger small mt-2 d-none" id="edit-cam-error"></div>
       </div>
       <div class="modal-footer">
@@ -309,6 +316,7 @@ document.addEventListener('DOMContentLoaded', function() {
       document.getElementById('edit-label').value          = item.dataset.label;
       document.getElementById('edit-url').value            = item.dataset.url;
       document.getElementById('edit-height').value = item.camera.min_box_height_px ?? 0;
+      document.getElementById('edit-anchor').value = item.camera.zone_anchor ?? 'center';
       document.getElementById('edit-cam-error').classList.add('d-none');
       editCamModal.show();
     }
@@ -364,6 +372,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     var row = document.querySelector('.stream-item[data-label="' + origLabel + '"]');
     row.camera.min_box_height_px = height.valueAsNumber;
+    row.camera.zone_anchor = document.getElementById('edit-anchor').value;
     row.dataset.label = newLabel;
     row.dataset.url   = newUrl;
     row.querySelector('.zone-btn').dataset.label = newLabel;
