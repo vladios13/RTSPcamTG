@@ -93,6 +93,8 @@ def _restart_bot():
 
 @app.post('/config.save')
 async def configSave(request):
+    if state.config_incomplete:
+        return response.json({'error': 'Incomplete configuration: fix config.json and restart'}, status=409)
     bb = request.json
     if not isinstance(bb, dict) or not isinstance(bb.get('streams'), list):
         return response.json({'error': 'invalid config'}, status=400)

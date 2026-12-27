@@ -8,6 +8,7 @@ from app import state
 def test_init_discards_only_invalid_camera_filters(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(state, 'config', {})
+    monkeypatch.setattr(state, 'config_incomplete', False)
     monkeypatch.setattr(state, 'logger', logging.Logger('test-init'))
     monkeypatch.setattr(sys, 'excepthook', sys.excepthook)
     streams = [
@@ -22,6 +23,7 @@ def test_init_discards_only_invalid_camera_filters(tmp_path, monkeypatch):
 
     try:
         state.init()
+        assert state.config_incomplete
         assert state.config['streams'] == [
             {'label': 'a', 'url': 'rtsp://a', 'zone_anchor': 'bottom_center'},
             {'label': 'b', 'url': 'rtsp://b', 'min_box_height_px': 20},

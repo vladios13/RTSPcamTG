@@ -59,6 +59,7 @@ WEIGHTS_PATH = 'cfg/yolov8n.onnx'
 CLASSES_PATH = 'cfg/yolov8.txt'
 
 config = {'streams': []}
+config_incomplete = False
 logger = logging.getLogger()
 
 
@@ -85,7 +86,7 @@ def invalid_camera_field(stream, labels):
         return 'detect_in_polygon'
     for point in points:
         if (not isinstance(point, list) or len(point) != 2
-                or any(type(v) not in (int, float) or not 0 <= v < 2**31 for v in point)):
+                or any(type(v) not in (int, float) or not -2**31 <= v < 2**31 for v in point)):
             return 'detect_in_polygon'
     if not Polygon(points).is_valid:
         return 'detect_in_polygon'
@@ -102,13 +103,18 @@ def invalid_filter_fields(stream):
 
 def init():
     """Читает config.json и настраивает логирование. Вызывается из main.py первым делом."""
-    global config
+    global config, config_incomplete
+    config_incomplete = False
     if os.path.exists('config.json'):
         with open('config.json') as f:
             try:
                 config = json.load(f)
-            except Exception:
+            except (ValueError, OSError):
+                config_incomplete = True
                 config = {'streams': []}
+    if not isinstance(config, dict):
+        config_incomplete = True
+        config = {'streams': []}
 
     logFormatter = logging.Formatter("%(asctime)s [%(threadName)-12.12s] [%(levelname)-5.5s]  %(message)s")
     logger.setLevel(getattr(logging, str(config.get('log_level', 'INFO')).upper(), logging.INFO))
@@ -124,6 +130,7 @@ def init():
     sys.excepthook = handle_exception
 
     if not isinstance(config.get('streams'), list):
+        config_incomplete = True
         logger.warning('Invalid streams list, no cameras loaded')
         config['streams'] = []
     labels = set()
@@ -131,6 +138,7 @@ def init():
     for i, stream in enumerate(config['streams']):
         error = invalid_camera_field(stream, labels) if isinstance(stream, dict) else 'entry'
         if error:
+            config_incomplete = True
             logger.warning('Skipping camera streams[%d]: invalid %s', i, error)
             continue
         labels.add(stream['label'])
@@ -139,6 +147,8 @@ def init():
             logger.warning('[%s] Invalid %s, using default', stream.get('label'), field)
             del stream[field]
     config['streams'] = valid_streams
+    if config_incomplete:
+        logger.error('Web save disabled: fix config.json and restart to avoid losing settings')
 
 
 def add_framestat(name, stat):

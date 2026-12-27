@@ -26,6 +26,17 @@ def test_invalid_camera_rejected_before_save(camera, monkeypatch):
     assert state.config == {}
 
 
+def test_incomplete_config_cannot_overwrite_skipped_cameras(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(state, 'config_incomplete', True)
+    path = tmp_path / 'config.json'
+    original = '{"streams": [{"label": "old_framed", "url": "rtsp://old"}]}'
+    path.write_text(original)
+    request = SimpleNamespace(json={'streams': []})
+    assert asyncio.run(server.configSave(request)).status == 409
+    assert path.read_text() == original
+
+
 def test_save_camera_filters_and_legacy_stream(tmp_path, monkeypatch, caplog):
     caplog.set_level(logging.INFO)
     monkeypatch.chdir(tmp_path)
@@ -35,7 +46,7 @@ def test_save_camera_filters_and_legacy_stream(tmp_path, monkeypatch, caplog):
     config = {'tg_token': 'private-token', 'streams': [
         {'label': 'old', 'url': 'rtsp://user:private-password@cam'},
         {'label': 'new', 'url': 'rtsp://new', 'min_box_height_px': 20,
-         'zone_anchor': 'bottom_center', 'detect_in_polygon': [[0, 0], [10, 0], [0, 10]]},
+         'zone_anchor': 'bottom_center', 'detect_in_polygon': [[-5, 0], [10, -5], [0, 10]]},  # зону можно сдвинуть за край кадра
     ]}
     assert asyncio.run(server.configSave(SimpleNamespace(json=config))).status == 200
     assert json.loads((tmp_path / 'config.json').read_text()) == config
