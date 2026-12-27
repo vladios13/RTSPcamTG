@@ -176,7 +176,7 @@ def run_inference(image):
     net.setInput(blob)
     # Выход YOLOv8: (1, 84, N) — 4 коорд бокса (cx,cy,w,h) + 80 class scores.
     # Без objectness (в отличие от YOLOv4). Транспонируем в (N, 84).
-    out = np.squeeze(net.forward()).T
+    out = net.forward()[0].T
 
     class_ids = []
     confidences = []
@@ -184,18 +184,16 @@ def run_inference(image):
     conf_threshold = 0.5
     nms_threshold = 0.4
 
-    for row in out:
-        scores = row[4:]
-        class_id = np.argmax(scores)
-        confidence = scores[class_id]
-        if confidence > conf_threshold:
-            cx, cy, w, h = row[0], row[1], row[2], row[3]
-            # Обратный letterbox-пересчёт в пиксели исходного кадра.
-            x = (cx - w / 2 - pad_left) / ratio
-            y = (cy - h / 2 - pad_top) / ratio
-            class_ids.append(int(class_id))
-            confidences.append(float(confidence))
-            boxes.append([x, y, w / ratio, h / ratio])
+    best_scores = out[:, 4:].max(axis=1)
+    for idx in np.flatnonzero(best_scores > conf_threshold):
+        row = out[idx]
+        cx, cy, w, h = row[:4]
+        # Обратный letterbox-пересчёт в пиксели исходного кадра.
+        x = (cx - w / 2 - pad_left) / ratio
+        y = (cy - h / 2 - pad_top) / ratio
+        class_ids.append(int(row[4:].argmax()))
+        confidences.append(float(best_scores[idx]))
+        boxes.append([x, y, w / ratio, h / ratio])
 
     indices = cv2.dnn.NMSBoxes(boxes, confidences, conf_threshold, nms_threshold)
 
@@ -266,11 +264,7 @@ def detect(stream):
     name2 = name + '_processed'
 
     frame = state.framebuffer.get(name)
-    if frame is None:
-        return None
-    image = frame.copy()
-
-    if state.stopDetection:
+    if frame is None or state.stopDetection:
         return None
 
     prev_frame = state.framebuffer.get(name2)
@@ -286,9 +280,9 @@ def detect(stream):
             state.logger.debug('[%s] skipping frame: diff=%.4f (below threshold)', name, commutative_image_diff)
             return None
 
-    state.framebuffer[name2] = image
+    state.framebuffer[name2] = frame
 
-    detections = run_inference(image)
+    detections = run_inference(frame)
 
     polygon = None
     if stream.get('detect_in_polygon'):
@@ -298,10 +292,10 @@ def detect(stream):
         name, detections, polygon,
         min_box_height_px=stream.get('min_box_height_px', 0),
         zone_anchor=stream.get('zone_anchor', 'center'),
-        frame_height=image.shape[0],
+        frame_height=frame.shape[0],
     )
 
-    orgImage = frame
+    image = frame.copy()
     for dec in decisions:
         x, y, w, h = dec['box']
         draw_prediction(image, dec['class_id'], dec['confidence'], round(x), round(y), round(x + w), round(y + h))
@@ -310,7 +304,7 @@ def detect(stream):
         elif dec['status'] == 'outside_zone':
             cv2.circle(image, dec['point'], 5, (0, 255, 0), -1)
 
-    dispatch_alarm(name, orgImage, image, decisions)
+    dispatch_alarm(name, frame, image, decisions)
     return image
 
 

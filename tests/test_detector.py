@@ -53,6 +53,23 @@ class TestGetImageDifference:
         assert 0.0 < diff <= 1.0
 
 
+def test_run_inference_filters_candidates_and_maps_boxes(monkeypatch):
+    out = np.zeros((1, 84, 3), dtype=np.float32)
+    out[0, :4, :] = np.array([208, 208, 80, 40])[:, None]
+    out[0, 4, :] = [0.5, 0.6, 0.25]
+    out[0, 6, 1] = 0.75
+    net = Mock()
+    net.forward.return_value = out
+    monkeypatch.setattr(detector, 'net', net)
+    frame = np.zeros((104, 208, 3), dtype=np.uint8)
+
+    assert detector.run_inference(frame) == [
+        {'class_id': 2, 'confidence': 0.75, 'box': [84, 42, 40, 20]},
+    ]
+    out[0, 4:, 1] = 0
+    assert detector.run_inference(frame) == []
+
+
 class TestApplyAlarmPolicy:
     def setup_method(self):
         detector.notified = []
@@ -109,6 +126,22 @@ class TestApplyAlarmPolicy:
         assert decision['point'] == (110, 119)
         assert decision['status'] == 'alert'
         assert detector.notified[0]['point'] == (110, 110)
+
+    def test_detect_skips_identical_frame_after_drawing(self, monkeypatch):
+        frame = np.zeros((100, 100, 3), dtype=np.uint8)
+        monkeypatch.setattr(state, 'framebuffer', {'cam1': frame})
+        monkeypatch.setattr(state, 'stopDetection', False)
+        monkeypatch.setattr(detector, 'net', object())
+        monkeypatch.setattr(detector, 'COLORS', np.full((1, 3), 255.0))
+        infer = Mock(return_value=[self._det(box=(10, 20, 60, 60))])
+        monkeypatch.setattr(detector, 'run_inference', infer)
+        monkeypatch.setattr(detector, 'dispatch_alarm', Mock())
+
+        assert detector.detect({'label': 'cam1'}).any()
+        assert not state.framebuffer['cam1_processed'].any()
+        state.framebuffer['cam1'] = np.zeros_like(frame)
+        assert detector.detect({'label': 'cam1'}) is None
+        infer.assert_called_once()
 
     def test_detect_applies_stream_filters_and_frame_height(self, monkeypatch):
         stream = {'label': 'cam1', 'min_box_height_px': 20, 'zone_anchor': 'bottom_center',
