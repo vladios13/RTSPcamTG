@@ -17,6 +17,7 @@ services:
       - ./alarm:/app/alarm              # Папка с алармами
     environment:
       - PYTHONUNBUFFERED=1
+      - OPENCV_FOR_THREADS_NUM=1  # При квоте 0.4 CPU параллелизм OpenCV замедляет инференс
       - TZ=Europe/Moscow
     restart: unless-stopped
     deploy:
