@@ -94,10 +94,12 @@ def letterbox(img, new_shape=INPUT_SIZE, color=(114, 114, 114)):
 
 
 def save_bounded_image(image, class_id, confidence, x, y, x_plus_w, y_plus_h):
+    roi = image[max(0, y):max(0, y_plus_h), max(0, x):max(0, x_plus_w)]
+    if not roi.size:
+        return
     label = str(classes[class_id])
     dirname = os.path.join(state.OUTPUT_DIR, label, datetime.datetime.now().strftime('%Y-%m-%d'))
-    if not os.path.exists(dirname):
-        os.makedirs(dirname)
+    os.makedirs(dirname, exist_ok=True)
 
     filename = (
         label + '_' +
@@ -105,9 +107,8 @@ def save_bounded_image(image, class_id, confidence, x, y, x_plus_w, y_plus_h):
         '_conf' + '{:.2f}'.format(confidence) + '.jpg'
     )
     state.logger.debug('Saving bounding box: %s', filename)
-    roi = image[y:y_plus_h, x:x_plus_w]
-    if roi.any():
-        cv2.imwrite(os.path.join(dirname, filename), roi)
+    if not cv2.imwrite(os.path.join(dirname, filename), roi):
+        state.logger.error('Failed to save crop: %s', filename)
 
 
 def draw_prediction(img, class_id, confidence, x, y, x_plus_w, y_plus_h):
@@ -122,10 +123,9 @@ def perform_alarm(name, image, alarm):
     directory = os.path.join('alarm', name, now.strftime('%Y-%m-%d'))
     path = os.path.join(directory, now.strftime('%Y-%m-%d_%H_%M_%S_%f') + '.jpg')
 
-    if not os.path.exists(directory):
-        os.makedirs(directory)
-
-    cv2.imwrite(path, image)
+    os.makedirs(directory, exist_ok=True)
+    if not cv2.imwrite(path, image):
+        raise OSError(f'Failed to save alarm: {path}')
     state.logger.warning('[ALARM] cam=%s objects=%d path=%s', name, len(alarm), path)
     state.increase_counter('alarms')
 
@@ -145,11 +145,12 @@ def perform_alarm(name, image, alarm):
         caption = caption[:1021] + '...'
 
     if state.config.get('tg_chat'):
-        notifier.send_alarm_photo(
-            chat_id=state.config['tg_chat'],
-            photo_path=path,
-            caption=caption,
-        )
+        try:
+            notifier.send_alarm_photo(
+                chat_id=state.config['tg_chat'], photo_path=path, caption=caption,
+            )
+        except Exception:
+            state.logger.exception('[%s] Failed to enqueue saved alarm', name)
 
 
 def get_image_difference(image_1, image_2):
@@ -195,7 +196,7 @@ def run_inference(image):
         confidences.append(float(best_scores[idx]))
         boxes.append([x, y, w / ratio, h / ratio])
 
-    indices = cv2.dnn.NMSBoxes(boxes, confidences, conf_threshold, nms_threshold)
+    indices = cv2.dnn.NMSBoxesBatched(boxes, confidences, class_ids, conf_threshold, nms_threshold)
 
     return [
         {'class_id': class_ids[idx], 'confidence': confidences[idx], 'box': boxes[idx]}
@@ -242,20 +243,22 @@ def apply_alarm_policy(cam, detections, polygon, *, min_box_height_px=0,
 
 def dispatch_alarm(cam, orgImage, framed_image, decisions):
     """Принимает решения алертинга: сохраняет кропы и уведомляет в Telegram."""
-    alarm = []
-    for dec in decisions:
-        if dec['status'] != 'alert':
-            continue
+    alerts = [dec for dec in decisions if dec['status'] == 'alert']
+    if not alerts:
+        return
+    alarm = [f'{classes[dec["class_id"]]}: {dec["confidence"]:.2%}' for dec in alerts]
+    perform_alarm(cam, framed_image, alarm)
+    for dec in alerts:
         x, y, w, h = dec['box']
-        alarm_object_name = str(classes[dec['class_id']])
-        alarm.append(f'{alarm_object_name}: {dec["confidence"]:.2%}')
-        save_bounded_image(orgImage, dec['class_id'], dec['confidence'], round(x), round(y), round(x + w), round(y + h))
-
-    if alarm:
-        perform_alarm(cam, framed_image, alarm)
+        try:
+            save_bounded_image(orgImage, dec['class_id'], dec['confidence'],
+                               round(x), round(y), round(x + w), round(y + h))
+        except (OSError, cv2.error):
+            state.logger.exception('[%s] Failed to save crop', cam)
 
 
 def detect(stream):
+    global notified
     if net is None:
         state.logger.warning('detect() called before init_model()')
         return None
@@ -280,10 +283,20 @@ def detect(stream):
             state.logger.debug('[%s] skipping frame: diff=%.4f (below threshold)', name, commutative_image_diff)
             return None
 
-    state.framebuffer[name2] = frame
-
     detections = run_inference(frame)
+    # При сбое до записи тревоги повторяем кадр, сохраняя антиспам прошлых тревог.
+    previous = notified.copy()
+    try:
+        image = _process_detections(stream, frame, detections)
+    except Exception:
+        notified = previous
+        raise
+    state.framebuffer[name2] = frame
+    return image
 
+
+def _process_detections(stream, frame, detections):
+    name = stream['label']
     polygon = None
     if stream.get('detect_in_polygon'):
         polygon = Polygon(stream['detect_in_polygon'])
@@ -358,17 +371,19 @@ def processFrame():
         resume_if_expired()
         for stream_cfg in state.config['streams']:
             if stream_cfg['label'] in state.framebuffer:
-                begin = time.time()
-
-                framed = detect(stream_cfg)
+                begin = time.monotonic()
+                try:
+                    framed = detect(stream_cfg)
+                except Exception:
+                    state.logger.exception('[%s] Detection failed', stream_cfg['label'])
+                    continue
+                took = time.monotonic() - begin
                 if framed is not None:
                     state.framebuffer[stream_cfg['label'] + '_framed'] = framed
-                    took = time.time() - begin
                     state.increase_counter('images_processed')
                     state.increase_counter('images_time', took)
                     state.logger.debug('[%s] detection took: %.3fs', stream_cfg['label'], took)
                 else:
-                    took = time.time() - begin
                     state.increase_counter('images_skipped')
                     state.increase_counter('skipped_time', took)
 

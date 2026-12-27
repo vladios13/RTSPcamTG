@@ -2,6 +2,7 @@ import time
 from unittest.mock import Mock
 
 import numpy as np
+import pytest
 from shapely.geometry.polygon import Polygon
 
 from app import detector, state
@@ -70,6 +71,43 @@ def test_run_inference_filters_candidates_and_maps_boxes(monkeypatch):
     assert detector.run_inference(frame) == []
 
 
+def test_nms_only_suppresses_duplicates_of_same_class(monkeypatch):
+    out = np.zeros((1, 84, 3), dtype=np.float32)
+    out[0, :4, :] = np.array([208, 208, 80, 40])[:, None]
+    out[0, 5, 0] = 0.95
+    out[0, 4, 1:] = [0.85, 0.75]
+    net = Mock()
+    net.forward.return_value = out
+    monkeypatch.setattr(detector, 'net', net)
+    results = detector.run_inference(np.zeros((416, 416, 3), dtype=np.uint8))
+    assert [det['class_id'] for det in results] == [1, 0]
+
+
+def test_crop_clips_edges_and_keeps_black_pixels(tmp_path, monkeypatch):
+    monkeypatch.setattr(state, 'OUTPUT_DIR', tmp_path)
+    monkeypatch.setattr(detector, 'classes', ['person'])
+    write = Mock(return_value=True)
+    monkeypatch.setattr(detector.cv2, 'imwrite', write)
+    frame = np.zeros((10, 10, 3), dtype=np.uint8)
+    detector.save_bounded_image(frame, 0, 0.9, -3, -2, 4, 12)
+    detector.save_bounded_image(frame, 0, 0.9, -5, 1, -2, 4)
+    write.assert_called_once()
+    assert write.call_args.args[1].shape == (10, 4, 3)
+
+
+def test_process_frame_continues_after_camera_error(monkeypatch):
+    cameras = [{'label': 'bad'}, {'label': 'ok'}]
+    monkeypatch.setattr(state, 'config', {'streams': cameras})
+    monkeypatch.setattr(state, 'framebuffer', {'bad': 1, 'ok': 2})
+    monkeypatch.setattr(state, 'stats', {})
+    monkeypatch.setattr(state, 'stopProcess', False)
+    monkeypatch.setattr(detector.time, 'sleep', lambda _: setattr(state, 'stopProcess', True))
+    monkeypatch.setattr(detector, 'detect', Mock(side_effect=[ValueError('bad frame'), 'result']))
+    detector.processFrame()
+    assert state.framebuffer['ok_framed'] == 'result'
+    assert state.stats['images_processed'] == 1
+
+
 class TestApplyAlarmPolicy:
     def setup_method(self):
         detector.notified = []
@@ -126,6 +164,32 @@ class TestApplyAlarmPolicy:
         assert decision['point'] == (110, 119)
         assert decision['status'] == 'alert'
         assert detector.notified[0]['point'] == (110, 110)
+
+    def test_failed_alarm_retries_without_losing_old_antispam(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(state, 'config', {'tg_chat': 42})
+        monkeypatch.setattr(state, 'stats', {})
+        monkeypatch.setattr(state, 'stopDetection', False)
+        frame = np.zeros((160, 160, 3), dtype=np.uint8)
+        monkeypatch.setattr(state, 'framebuffer', {'cam1': frame})
+        monkeypatch.setattr(detector, 'net', object())
+        monkeypatch.setattr(detector, 'COLORS', np.ones((1, 3)))
+        monkeypatch.setattr(detector, 'run_inference', Mock(return_value=[self._det()]))
+        monkeypatch.setattr(detector.cv2, 'imwrite', Mock(side_effect=[False, True]))
+        monkeypatch.setattr(detector, 'save_bounded_image', Mock(side_effect=OSError('crop failure')))
+        send = Mock()
+        monkeypatch.setattr(detector.notifier, 'send_alarm_photo', send)
+        detector.checkAlarm('cam1', 'person', (5, 5))
+        with pytest.raises(OSError, match='Failed to save alarm'):
+            detector.detect({'label': 'cam1'})
+        assert state.get_counter('alarms') == 0
+        assert 'cam1_processed' not in state.framebuffer
+        send.assert_not_called()
+        assert not detector.checkAlarm('cam1', 'person', (5, 5))
+        detector.detect({'label': 'cam1'})
+        send.assert_called_once()
+        assert state.get_counter('alarms') == 1
+        assert not detector.checkAlarm('cam1', 'person', (110, 110))
 
     def test_detect_skips_identical_frame_after_drawing(self, monkeypatch):
         frame = np.zeros((100, 100, 3), dtype=np.uint8)
