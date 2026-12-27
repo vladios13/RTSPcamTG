@@ -10,6 +10,8 @@ import logging.handlers
 import sys
 import threading
 
+from shapely.geometry import Polygon
+
 
 def total_size(o, handlers={}):
     """Returns the approximate memory footprint of an object and all of its contents."""
@@ -67,6 +69,29 @@ def handle_exception(exc_type, exc_value, exc_traceback):
     logger.error("Uncaught exception", exc_info=(exc_type, exc_value, exc_traceback))
 
 
+def invalid_camera_field(stream, labels):
+    label = stream.get('label')
+    if (not isinstance(label, str) or not label.strip() or label in labels
+            or label in ('.', '..') or any(c in label for c in '/\\\x00\r\n')
+            or label.endswith(('_processed', '_framed'))):
+        return 'label'
+    url = stream.get('url')
+    if not isinstance(url, str) or not url.strip():
+        return 'url'
+    points = stream.get('detect_in_polygon')
+    if points is None or points == []:
+        return None
+    if not isinstance(points, list) or len(points) < 3:
+        return 'detect_in_polygon'
+    for point in points:
+        if (not isinstance(point, list) or len(point) != 2
+                or any(type(v) not in (int, float) or not 0 <= v < 2**31 for v in point)):
+            return 'detect_in_polygon'
+    if not Polygon(points).is_valid:
+        return 'detect_in_polygon'
+    return None
+
+
 def invalid_filter_fields(stream):
     height = stream.get('min_box_height_px', 0)
     if type(height) is not int or height < 0:
@@ -101,14 +126,19 @@ def init():
     if not isinstance(config.get('streams'), list):
         logger.warning('Invalid streams list, no cameras loaded')
         config['streams'] = []
-    for stream in config['streams'][:]:
-        if not isinstance(stream, dict):
-            logger.warning('Skipping invalid camera entry')
-            config['streams'].remove(stream)
+    labels = set()
+    valid_streams = []
+    for i, stream in enumerate(config['streams']):
+        error = invalid_camera_field(stream, labels) if isinstance(stream, dict) else 'entry'
+        if error:
+            logger.warning('Skipping camera streams[%d]: invalid %s', i, error)
             continue
+        labels.add(stream['label'])
+        valid_streams.append(stream)
         for field in invalid_filter_fields(stream):
             logger.warning('[%s] Invalid %s, using default', stream.get('label'), field)
             del stream[field]
+    config['streams'] = valid_streams
 
 
 def add_framestat(name, stat):

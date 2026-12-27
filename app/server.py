@@ -1,5 +1,4 @@
 import asyncio
-import pprint
 from pathlib import Path
 
 import numpy as np
@@ -97,15 +96,20 @@ async def configSave(request):
     bb = request.json
     if not isinstance(bb, dict) or not isinstance(bb.get('streams'), list):
         return response.json({'error': 'invalid config'}, status=400)
+    labels = set()
     for i, camera in enumerate(bb['streams']):
         if not isinstance(camera, dict):
             return response.json({'error': f'invalid streams[{i}]'}, status=400)
+        error = state.invalid_camera_field(camera, labels)
+        if error:
+            return response.json({'error': f'invalid streams[{i}].{error}'}, status=400)
+        labels.add(camera['label'])
         for field in state.invalid_filter_fields(camera):
             return response.json({'error': f'invalid streams[{i}].{field}'}, status=400)
     lang = bb.get('lang')
     if lang is not None and (not isinstance(lang, str) or lang not in languages()):
         return response.json({'error': 'unknown lang'}, status=400)
-    state.logger.info('config.save:\n%s', pprint.pformat(bb))
+    state.logger.info('config.save: %d stream(s)', len(labels))
     state.config = bb
 
     _schedule_streams_reload()
