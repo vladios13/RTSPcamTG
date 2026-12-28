@@ -25,15 +25,13 @@ _stop_wake = threading.Event()
 
 
 def _make_cap(url):
-    """Open VideoCapture with minimal buffer and RTSP open/read timeouts.
+    """Open VideoCapture with RTSP open/read timeouts.
     Timeouts must go through the constructor params: cap.set() after open does NOT
     reach the FFmpeg interrupt callback (that's why reads hung for the default 30s)."""
-    cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [
+    return cv2.VideoCapture(url, cv2.CAP_FFMPEG, [
         cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, RTSP_OPEN_TIMEOUT_MS,
         cv2.CAP_PROP_READ_TIMEOUT_MSEC, RTSP_TIMEOUT_MS,
     ])
-    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-    return cap
 
 
 def _reconnect_delay(attempt):
