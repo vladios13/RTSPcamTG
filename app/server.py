@@ -37,10 +37,9 @@ app.static('/alarm-files', './alarm', name='alarm_files')
 
 @app.route('/')
 async def mainList(request):
-    filtered = {k: v for k, v in state.framebuffer.items() if not k.endswith(('_processed', '_framed'))}
     return template(
         'index.html',
-        images=filtered,
+        cameras=[s['label'] for s in state.config['streams']],
         alarms=state.get_counter('alarms'),
         processed=state.get_counter('images_processed'),
         skipped=state.get_counter('images_skipped'),
@@ -157,6 +156,7 @@ async def snapshot_raw(request, tag):
 
 @app.route('/api/stats')
 async def api_stats(request):
+    cameras = {s['label']: state.camera_health(s['label']) for s in state.config['streams']}
     return response.json({
         'alarms': state.get_counter('alarms'),
         'processed': state.get_counter('images_processed'),
@@ -169,7 +169,8 @@ async def api_stats(request):
         'stream_resets': state.get_counter('stream_resets'),
         'connect_failures': state.get_counter('stream_connect_failures'),
         'size': state.get_size(),
-        'streams': [k for k in state.framebuffer if not k.endswith(('_processed', '_framed'))],
+        'streams': [name for name, info in cameras.items() if info['status'] == 'online'],
+        'cameras': cameras,
     })
 
 

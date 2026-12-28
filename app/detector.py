@@ -266,11 +266,12 @@ def detect(stream):
     name = stream['label']
     name2 = name + '_processed'
 
-    frame = state.framebuffer.get(name)
+    frames = state.framebuffer
+    frame = frames.get(name)
     if frame is None or state.stopDetection:
         return None
 
-    prev_frame = state.framebuffer.get(name2)
+    prev_frame = frames.get(name2)
     if prev_frame is not None:
         commutative_image_diff = get_image_difference(frame, prev_frame)
         state.increase_counter('total_diff', commutative_image_diff)
@@ -291,7 +292,7 @@ def detect(stream):
     except Exception:
         notified = previous
         raise
-    state.framebuffer[name2] = frame
+    frames[name2] = frame
     return image
 
 
@@ -370,7 +371,8 @@ def processFrame():
     while not state.stopProcess:
         resume_if_expired()
         for stream_cfg in state.config['streams']:
-            if stream_cfg['label'] in state.framebuffer:
+            frames = state.framebuffer
+            if state.camera_health(stream_cfg['label'])['status'] == 'online':
                 begin = time.monotonic()
                 try:
                     framed = detect(stream_cfg)
@@ -379,7 +381,7 @@ def processFrame():
                     continue
                 took = time.monotonic() - begin
                 if framed is not None:
-                    state.framebuffer[stream_cfg['label'] + '_framed'] = framed
+                    frames[stream_cfg['label'] + '_framed'] = framed
                     state.increase_counter('images_processed')
                     state.increase_counter('images_time', took)
                     state.logger.debug('[%s] detection took: %.3fs', stream_cfg['label'], took)

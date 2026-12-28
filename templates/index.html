@@ -110,9 +110,8 @@
       padding: .45rem .8rem;
       font-size: .8rem;
     }
-    .cam-name { font-weight: 600; color: var(--text); }
-    .cam-meta { display: flex; align-items: center; gap: .45rem; }
-    .cam-ts { color: var(--text-muted); font-size: .73rem; }
+    .cam-name { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+    .camera-footer { gap: .5rem; flex-wrap: wrap; }
   </style>
 </head>
 <body>
@@ -161,15 +160,14 @@
 
   <!-- Cameras grid -->
   <div class="row g-3" id="cameras-grid">
-    {% for k, v in images.items() %}
+    {% for k in cameras %}
     <div class="col-12 col-md-6 col-xl-4">
-      <a class="camera-card" href="/video/{{k}}">
-        <img id="cam-{{k}}" src="/snapshot/{{k}}" alt="{{k}}">
+      <a class="camera-card" href="/video/{{k|urlencode}}" data-camera="{{k}}">
+        <div class="cam-frame"><img alt="{{k}}"><span>{{ t('camera.waiting') }}</span></div>
         <div class="camera-footer">
           <span class="cam-name">{{k}}</span>
           <span class="cam-meta">
-            <span class="badge-live">live</span>
-            <span class="cam-ts" id="ts-{{k}}">—</span>
+            <span class="cam-status"></span><span class="cam-ts"></span>
           </span>
         </div>
       </a>
@@ -181,21 +179,7 @@
 
 <script src="/static/js/bootstrap.bundle.min.js"></script>
 <script>
-  // Auto-refresh snapshots every 2s
-  function refreshSnapshots() {
-    document.querySelectorAll('[id^="cam-"]').forEach(function(img) {
-      var name = img.id.replace('cam-', '');
-      img.src = '/snapshot/' + name + '?' + Date.now();
-      var ts = document.getElementById('ts-' + name);
-      if (ts) ts.textContent = new Date().toLocaleTimeString({{ t('lang.locale')|tojson }}, {hour:'2-digit', minute:'2-digit', second:'2-digit'});
-    });
-  }
-
-  // Refresh system stats every 5s
-  function refreshStats() {
-    fetch('/api/stats')
-      .then(function(r) { return r.json(); })
-      .then(function(d) {
+  function updateStats(d) {
         document.getElementById('s-alarms').textContent           = d.alarms;
         document.getElementById('s-processed').textContent        = d.processed;
         document.getElementById('s-skipped').textContent          = d.skipped;
@@ -206,13 +190,8 @@
         document.getElementById('s-resets').textContent           = d.stream_resets;
         document.getElementById('s-connect-failures').textContent = d.connect_failures;
         document.getElementById('s-size').textContent             = d.size.toFixed(1) + ' MB';
-      })
-      .catch(function() {});
   }
-
-  setInterval(refreshSnapshots, 2000);
-  setInterval(refreshStats, 5000);
-  refreshSnapshots();
 </script>
+{% include 'partials/camera_health.html' %}
 </body>
 </html>

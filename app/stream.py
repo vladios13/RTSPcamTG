@@ -4,11 +4,11 @@ import threading
 import time
 
 from app import state
+from app.state import RTSP_TIMEOUT_MS
 
 # RTSP timeouts (calibration knobs). READ = per-frame stall detection: lower = faster death
 # detection, but too low false-trips on a slow-delivering camera. OPEN is looser because a
 # slow-handshaking camera/NVR needs more room to complete DESCRIBE/SETUP/PLAY before the first frame.
-RTSP_TIMEOUT_MS = 5000
 RTSP_OPEN_TIMEOUT_MS = 10000
 
 # Force RTSP over TCP; timeout (µs) prevents VideoCapture() from blocking on a dead link.
@@ -43,7 +43,7 @@ def _reconnect_delay(attempt):
 
 def processStream(name, url, stop_event, startup_delay):
     # Keep the generation's buffer even if a blocking read outlives reload.
-    frames = state.framebuffer
+    frames, times = state.framebuffer, state.frame_times
     if stop_event.wait(startup_delay):
         return
     state.logger.debug(f'processStream thread started: {name}')
@@ -59,6 +59,7 @@ def processStream(name, url, stop_event, startup_delay):
                 delay = _reconnect_delay(reconnect_attempt)
                 reconnect_attempt += 1
                 if not ever_connected:
+                    times[name] = None
                     state.logger.warning(
                         'Stream %s: initial connection failed (attempt %d), retrying in %ds',
                         name, reconnect_attempt, delay,
@@ -81,6 +82,7 @@ def processStream(name, url, stop_event, startup_delay):
                 reconnect_attempt = 0
                 ever_connected = True
                 frames[name] = frame
+                times[name] = time.monotonic()
             else:
                 err += 1
                 # A read that blocked ~the full timeout is a real stall: the interrupt
@@ -143,6 +145,7 @@ def loadStreams(delay=0):
         _cancel()
         _stop = event = threading.Event()
         state.framebuffer = {}
+        state.frame_times = {}
         if delay:
             _restart_timer = threading.Timer(delay, _start_workers, args=(event,))
             _restart_timer.daemon = True

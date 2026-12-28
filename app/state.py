@@ -42,7 +42,10 @@ def total_size(o, handlers={}):
     return sizeof(o)
 
 
+RTSP_TIMEOUT_MS = 5000
 framebuffer = {}
+# Missing: waiting for first connection; None: failed before first frame.
+frame_times = {}
 stats = {}
 frame_stats = {}
 start_time = time.time()
@@ -157,6 +160,18 @@ def add_framestat(name, stat):
     data.append({'time': time.time(), 'stat': stat})
     # Ограничиваем буфер последними 3 часами (~2 точки/сек × 10800 сек = 21600 записей)
     frame_stats[name] = data[-21600:]
+
+
+def camera_health(name):
+    times = frame_times
+    if name not in times:
+        return {'status': 'connecting', 'age_ms': None}
+    received = times[name]
+    if received is None:
+        return {'status': 'offline', 'age_ms': None}
+    age_ms = int((time.monotonic() - received) * 1000)
+    status = 'online' if age_ms < RTSP_TIMEOUT_MS else 'offline'
+    return {'status': status, 'age_ms': age_ms}
 
 
 def get_size():

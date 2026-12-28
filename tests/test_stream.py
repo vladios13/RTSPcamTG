@@ -13,6 +13,7 @@ def cameras(monkeypatch):
         'stream_startup_delay_s': 0,
     })
     monkeypatch.setattr(state, 'framebuffer', {})
+    monkeypatch.setattr(state, 'frame_times', {})
     yield
     stream.stop()
 
@@ -73,5 +74,25 @@ def test_read_returning_after_reload_cannot_publish(monkeypatch):
     resume.set()
     worker.join(1)
     assert not worker.is_alive()
-    assert not state.framebuffer
+    assert not state.framebuffer and not state.frame_times
     cap.release.assert_called_once()
+
+
+def test_first_failure_then_successful_reconnect(monkeypatch):
+    cap = Mock()
+    cap.isOpened.side_effect = [False, True]
+    cap.read.return_value = True, 'new'
+    monkeypatch.setattr(stream, '_make_cap', lambda url: cap)
+    monkeypatch.setattr(state, 'stats', {})
+    event = Mock()
+    event.is_set.side_effect = [False, False, False, True]
+
+    def wait(delay):
+        expected = 'offline' if delay else 'connecting'
+        assert state.camera_health('cam1')['status'] == expected
+        return False
+
+    event.wait.side_effect = wait
+    stream.processStream('cam1', 'rtsp://x', event, 0)
+    assert state.framebuffer['cam1'] == 'new'
+    assert state.camera_health('cam1')['status'] == 'online'

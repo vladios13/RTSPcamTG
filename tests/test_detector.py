@@ -96,14 +96,17 @@ def test_crop_clips_edges_and_keeps_black_pixels(tmp_path, monkeypatch):
 
 
 def test_process_frame_continues_after_camera_error(monkeypatch):
-    cameras = [{'label': 'bad'}, {'label': 'ok'}]
+    cameras = [{'label': name} for name in ('bad', 'stale', 'missing', 'ok')]
     monkeypatch.setattr(state, 'config', {'streams': cameras})
-    monkeypatch.setattr(state, 'framebuffer', {'bad': 1, 'ok': 2})
+    now = detector.time.monotonic()
+    monkeypatch.setattr(state, 'frame_times', {'bad': now, 'stale': now - 60, 'ok': now})
+    monkeypatch.setattr(state, 'framebuffer', {'bad': 1, 'stale': 3, 'missing': 4, 'ok': 2})
     monkeypatch.setattr(state, 'stats', {})
     monkeypatch.setattr(state, 'stopProcess', False)
     monkeypatch.setattr(detector.time, 'sleep', lambda _: setattr(state, 'stopProcess', True))
     monkeypatch.setattr(detector, 'detect', Mock(side_effect=[ValueError('bad frame'), 'result']))
     detector.processFrame()
+    assert detector.detect.call_count == 2
     assert state.framebuffer['ok_framed'] == 'result'
     assert state.stats['images_processed'] == 1
 
