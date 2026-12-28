@@ -47,7 +47,6 @@ stats = {}
 frame_stats = {}
 start_time = time.time()
 
-stopStreams = False
 stopDetection = False
 detection_paused_until = None
 pause_lock = threading.Lock()

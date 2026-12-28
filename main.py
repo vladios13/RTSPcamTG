@@ -36,13 +36,10 @@ if __name__ == '__main__':
         # Graceful shutdown выполняется при ЛЮБОМ выходе из server.begin(),
         # включая проброшенный KeyboardInterrupt (Ctrl+C).
         state.logger.info('Shutting down...')
-        state.stopStreams = True
         state.stopProcess = True
-
+        stream.stop()
         notifier.stop()
 
-        for t in stream._stream_threads:
-            t.join(timeout=3)
         _opencv_thread.join(timeout=5)
 
         state.logger.info('Shutdown complete')

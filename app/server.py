@@ -7,7 +7,7 @@ from sanic import Sanic, response
 from sanic.response import html
 import cv2
 import json
-from threading import Lock, Timer
+from threading import Lock
 
 from app import notifier
 from app import stream
@@ -71,17 +71,10 @@ async def configJson(request):
 
 
 _bot_restart_lock = Lock()
-_stream_restart_timer = None
 
 
 def _schedule_streams_reload():
-    global _stream_restart_timer
-    state.stopStreams = True
-    if _stream_restart_timer is not None:
-        _stream_restart_timer.cancel()
-    _stream_restart_timer = Timer(5, stream.loadStreams)
-    _stream_restart_timer.daemon = True
-    _stream_restart_timer.start()
+    stream.loadStreams(delay=5)
 
 
 def _restart_bot():
