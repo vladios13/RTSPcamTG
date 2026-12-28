@@ -34,7 +34,7 @@
       border-radius: var(--card-radius);
       overflow: hidden;
       box-shadow: var(--card-shadow);
-      line-height: 0;
+      line-height: 1.5;
     }
     .video-card img {
       width: 100%;
@@ -52,29 +52,16 @@
 {% endset %}
 {% include 'partials/navbar.html' %}
 
-<div class="page-wrap">
+<div class="page-wrap" data-camera="{{tag}}">
   <div class="cam-header">
     <h1 class="cam-title">{{tag}}</h1>
-    <span class="badge-live">live</span>
+    <span class="cam-meta"><span class="cam-status"></span><span class="cam-ts"></span></span>
   </div>
-  <div class="video-card">
-    <img id="live-frame" src="/snapshot/{{tag}}" alt="{{tag}}">
+  <div class="video-card cam-frame">
+    <img alt="{{tag}}"><span>{{ t('camera.waiting') }}</span>
   </div>
 </div>
 
-<script>
-  // Цепочка onload: следующий запрос только после загрузки предыдущего.
-  // Это исключает накопление очереди при медленном ответе сервера.
-  var img = document.getElementById('live-frame');
-
-  function loadNext() {
-    img.src = '/snapshot/{{tag}}?' + Date.now();
-  }
-
-  img.onload  = function() { setTimeout(loadNext, 2000); };
-  img.onerror = function() { setTimeout(loadNext, 1000); };
-
-  loadNext();
-</script>
+{% include 'partials/camera_health.html' %}
 </body>
 </html>

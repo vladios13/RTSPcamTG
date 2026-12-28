@@ -57,22 +57,18 @@ body { background: var(--bg); font-family: var(--font); }
 .nav-back     { color: var(--text-mid); border: 1px solid var(--border); }
 .nav-back:hover { color: var(--text-soft); }
 
-/* ── Live-бейдж ─────────────────────────────────────────── */
-.badge-live {
-  background: #ef4444;
-  color: #fff;
-  font-size: .6rem;
-  font-weight: 700;
-  letter-spacing: .09em;
-  padding: .2em .5em;
-  border-radius: 4px;
-  text-transform: uppercase;
-  animation: pulse-live 1.6s ease-in-out infinite;
-}
-@keyframes pulse-live {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: .4; }
-}
+.cam-meta { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; font-size: .78rem; }
+.cam-status { font-weight: 700; color: var(--text-mid); white-space: nowrap; }
+.cam-status::before { content: ''; display: inline-block; width: .6em; height: .6em; border-radius: 50%; margin-right: .4em; background: var(--dot, #94a3b8); }
+[data-status="online"] { --dot: #16a34a; }
+[data-status="connecting"] { --dot: #eab308; }
+[data-status="offline"] { --dot: #dc2626; }
+[data-camera]:not([data-status="online"]) img { filter: brightness(.55); }
+.cam-ts { color: var(--text-muted); white-space: nowrap; }
+.cam-frame { display: grid; place-items: center; color: #fff; background: var(--frame-bg); line-height: 1.5; }
+.cam-frame > * { grid-area: 1 / 1; }
+.cam-frame img:not([src]) { visibility: hidden; }
+.cam-frame img[src] + span { display: none; }
 
 /* ── Reduced motion ─────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {

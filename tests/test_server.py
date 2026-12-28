@@ -8,6 +8,26 @@ import pytest
 from app import server, state
 
 
+def test_camera_health_and_cards_before_first_frame(monkeypatch):
+    names = ['fresh', 'lost', 'waiting', 'failed']
+    monkeypatch.setattr(state, 'config', {'streams': [{'label': n} for n in names]})
+    monkeypatch.setattr(state, 'framebuffer', {'fresh': 1, 'lost': 2})
+    monkeypatch.setattr(state, 'frame_times', {'fresh': 99.875, 'lost': 95, 'failed': None})
+    monkeypatch.setattr(state, 'time', SimpleNamespace(monotonic=lambda: 100))
+    data = json.loads(asyncio.run(server.api_stats(None)).body)
+    assert data['streams'] == ['fresh']
+    assert data['cameras'] == {
+        'fresh': {'status': 'online', 'age_ms': 125},
+        'lost': {'status': 'offline', 'age_ms': 5000},
+        'waiting': {'status': 'connecting', 'age_ms': None},
+        'failed': {'status': 'offline', 'age_ms': None},
+    }
+    page = asyncio.run(server.mainList(None)).body.decode()
+    assert all(f'data-camera="{name}"' in page for name in names)
+    assert 'data-camera="lost"' in asyncio.run(server.videoPage(None, 'lost')).body.decode()
+    assert state.framebuffer['lost'] == 2
+
+
 @pytest.mark.parametrize('camera', [
     {'min_box_height_px': value} for value in (-1, True, 2.5, '20', None)
 ] + [{'zone_anchor': 'feet'}, {'zone_anchor': None}, None, {'url': ''}]

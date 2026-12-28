@@ -4,11 +4,11 @@ import threading
 import time
 
 from app import state
+from app.state import RTSP_TIMEOUT_MS
 
 # RTSP timeouts (calibration knobs). READ = per-frame stall detection: lower = faster death
 # detection, but too low false-trips on a slow-delivering camera. OPEN is looser because a
 # slow-handshaking camera/NVR needs more room to complete DESCRIBE/SETUP/PLAY before the first frame.
-RTSP_TIMEOUT_MS = 5000
 RTSP_OPEN_TIMEOUT_MS = 10000
 
 # Force RTSP over TCP; timeout (µs) prevents VideoCapture() from blocking on a dead link.
@@ -20,20 +20,20 @@ os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = (
 )
 
 _stream_threads: list = []
-# Wakes threads sleeping in reconnect backoff so loadStreams can join them quickly.
-_stop_wake = threading.Event()
+_stop = threading.Event()
+_request_lock = threading.Lock()
+_load_lock = threading.Lock()
+_restart_timer = None
 
 
 def _make_cap(url):
-    """Open VideoCapture with minimal buffer and RTSP open/read timeouts.
+    """Open VideoCapture with RTSP open/read timeouts.
     Timeouts must go through the constructor params: cap.set() after open does NOT
     reach the FFmpeg interrupt callback (that's why reads hung for the default 30s)."""
-    cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG, [
+    return cv2.VideoCapture(url, cv2.CAP_FFMPEG, [
         cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, RTSP_OPEN_TIMEOUT_MS,
         cv2.CAP_PROP_READ_TIMEOUT_MSEC, RTSP_TIMEOUT_MS,
     ])
-    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-    return cap
 
 
 def _reconnect_delay(attempt):
@@ -41,7 +41,11 @@ def _reconnect_delay(attempt):
     return min(5 * (2 ** attempt), 60)
 
 
-def processStream(name, url):
+def processStream(name, url, stop_event, startup_delay):
+    # Keep the generation's buffer even if a blocking read outlives reload.
+    frames, times = state.framebuffer, state.frame_times
+    if stop_event.wait(startup_delay):
+        return
     state.logger.debug(f'processStream thread started: {name}')
 
     err = 0
@@ -49,15 +53,13 @@ def processStream(name, url):
     ever_connected = False
     cap = _make_cap(url)
     try:
-        while True:
-            if state.stopStreams:
-                state.logger.debug(f'Exiting thread name: {name}')
-                break
+        while not stop_event.is_set():
             if not cap.isOpened():
                 cap.release()
                 delay = _reconnect_delay(reconnect_attempt)
                 reconnect_attempt += 1
                 if not ever_connected:
+                    times[name] = None
                     state.logger.warning(
                         'Stream %s: initial connection failed (attempt %d), retrying in %ds',
                         name, reconnect_attempt, delay,
@@ -67,17 +69,20 @@ def processStream(name, url):
                     state.logger.warning('Stream %s: cap not opened, reconnecting in %ds...', name, delay)
                     state.increase_counter('stream_resets')
                 err = 0
-                if _stop_wake.wait(delay):
-                    continue  # top of loop sees stopStreams and exits
+                if stop_event.wait(delay):
+                    break
                 cap = _make_cap(url)
                 continue
             read_start = time.monotonic()
             ret, frame = cap.read()
+            if stop_event.is_set():
+                break
             if ret:
                 err = 0
                 reconnect_attempt = 0
                 ever_connected = True
-                state.framebuffer[name] = frame
+                frames[name] = frame
+                times[name] = time.monotonic()
             else:
                 err += 1
                 # A read that blocked ~the full timeout is a real stall: the interrupt
@@ -95,35 +100,62 @@ def processStream(name, url):
                 else:
                     if err % 10 == 1:
                         state.logger.debug('Stream %s: no frame (err=%d)', name, err)
-                    time.sleep(0.5)
+                    stop_event.wait(0.5)
     finally:
         cap.release()
         state.logger.debug(f'Released VideoCapture: {name}')
 
 
-def loadStreams():
-    global _stream_threads
-    state.stopStreams = True
-    _stop_wake.set()
+def _join_workers():
+    deadline = time.monotonic() + RTSP_TIMEOUT_MS / 1000 + 2
     for t in _stream_threads:
-        t.join(timeout=RTSP_TIMEOUT_MS / 1000 + 2)
+        t.join(timeout=max(0, deadline - time.monotonic()))
         if t.is_alive():
             state.logger.warning('Stream %s: old thread did not stop in time', t.name)
-    _stop_wake.clear()
-    state.stopStreams = False
-    state.framebuffer = {}
-    _stream_threads = []
-    startup_delay = state.config.get('stream_startup_delay_s', 2)
-    streams = state.config['streams']
-    for i, s in enumerate(streams):
-        t = threading.Thread(
-            target=processStream,
-            name=s['label'],
-            args=(s['label'], s['url'],),
-            daemon=True,
-        )
-        t.start()
-        _stream_threads.append(t)
-        # Stagger thread starts to avoid simultaneous FFmpeg RTSP handshakes
-        if i < len(streams) - 1:
-            time.sleep(startup_delay)
+    _stream_threads.clear()
+
+
+def _start_workers(event):
+    with _load_lock:
+        if event.is_set():
+            return
+        _join_workers()
+        delay = state.config.get('stream_startup_delay_s', 2)
+        for i, s in enumerate(state.config['streams']):
+            if event.is_set():
+                break
+            t = threading.Thread(
+                target=processStream, name=s['label'],
+                args=(s['label'], s['url'], event, i * delay), daemon=True,
+            )
+            t.start()
+            _stream_threads.append(t)
+
+
+def _cancel():
+    _stop.set()
+    if _restart_timer is not None:
+        _restart_timer.cancel()
+
+
+def loadStreams(delay=0):
+    global _stop, _restart_timer
+    # Config saves must not wait for a previous timer joining blocked reads.
+    with _request_lock:
+        _cancel()
+        _stop = event = threading.Event()
+        state.framebuffer = {}
+        state.frame_times = {}
+        if delay:
+            _restart_timer = threading.Timer(delay, _start_workers, args=(event,))
+            _restart_timer.daemon = True
+            _restart_timer.start()
+            return
+    _start_workers(event)
+
+
+def stop():
+    with _request_lock:
+        _cancel()
+        with _load_lock:
+            _join_workers()

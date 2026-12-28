@@ -1,0 +1,63 @@
+<script>
+  const cards = document.querySelectorAll('[data-camera]');
+  const statusText = {
+    connecting: {{ t('camera.connecting')|tojson }},
+    online: {{ t('camera.online')|tojson }},
+    offline: {{ t('camera.offline')|tojson }},
+    unknown: {{ t('camera.unknown')|tojson }}
+  };
+
+  function formatAge(ms) {
+    if (ms == null) return '';
+    if (ms < 1000) return ms + ' ' + {{ t('camera.age_ms')|tojson }};
+    if (ms < 60000) return Math.floor(ms / 1000) + ' ' + {{ t('camera.age_s')|tojson }};
+    if (ms < 3600000) return Math.floor(ms / 60000) + ' ' + {{ t('camera.age_min')|tojson }};
+    return Math.floor(ms / 3600000) + ' ' + {{ t('camera.age_h')|tojson }};
+  }
+
+  function snapshot(card) {
+    const img = card.querySelector('img');
+    if (!img.complete) return;
+    img.onerror = () => {
+      img.removeAttribute('src');
+      img.nextElementSibling.textContent = statusText.unknown;
+    };
+    img.src = '/snapshot/' + encodeURIComponent(card.dataset.camera) + '?' + Date.now();
+  }
+
+  function showHealth(card, info) {
+    const previous = card.dataset.status;
+    const status = info?.status || 'unknown';
+    card.dataset.status = status;
+    card.querySelector('.cam-status').textContent = statusText[status];
+    card.querySelector('.cam-ts').textContent = formatAge(info?.age_ms);
+    const img = card.querySelector('img');
+    if (!info) {
+      img.nextElementSibling.textContent = statusText.unknown;
+    } else if (info.age_ms == null) {
+      img.removeAttribute('src');
+      img.nextElementSibling.textContent = status === 'connecting'
+        ? {{ t('camera.waiting')|tojson }} : {{ t('camera.unavailable')|tojson }};
+    } else if (previous !== status || !img.hasAttribute('src')) {
+      snapshot(card);
+    }
+  }
+
+  async function refreshStats() {
+    try {
+      const response = await fetch('/api/stats', {cache: 'no-store', signal: AbortSignal.timeout(5000)});
+      if (!response.ok) throw Error(response.status);
+      const data = await response.json();
+      cards.forEach(card => showHealth(card, data.cameras[card.dataset.camera]));
+      if (typeof updateStats === 'function') updateStats(data);
+    } catch {
+      cards.forEach(card => showHealth(card, null));
+    }
+    setTimeout(refreshStats, 5000);
+  }
+
+  refreshStats();
+  setInterval(() => cards.forEach(card => {
+    if (card.dataset.status === 'online') snapshot(card);
+  }), 2000);
+</script>
