@@ -79,6 +79,7 @@
       transition: opacity .3s;
     }
     #save-ok.visible { opacity: 1; }
+    #save-ok.dirty { opacity: 1; color: #92400e; text-align: right; }
 
     /* ── Polygon canvas ─────────────────────────────────── */
     #polygon-canvas { cursor: crosshair; display: block; max-width: 100%; }
@@ -100,7 +101,7 @@
 <body>
 
 {% set nav_actions %}
-  <span id="save-ok">{{ t('config.saved') }}</span>
+  <span id="save-ok" role="status"></span>
 {% endset %}
 {% include 'partials/navbar.html' %}
 
@@ -110,7 +111,7 @@
   <button type="button" class="btn btn-outline-secondary btn-sm" aria-controls="{{ id }}" data-reveal>{{ t('config.show') }}</button>
 </div>
 {% endmacro %}
-<div class="page-wrap">
+<fieldset class="page-wrap" id="settings" disabled>
 
   <!-- Telegram -->
   <div class="config-card">
@@ -170,7 +171,7 @@
     </button>
   </div>
 
-</div><!-- /page-wrap -->
+</fieldset><!-- /page-wrap -->
 
 <!-- ── Polygon editor modal ───────────────────────────── -->
 <div class="modal fade" id="polygonModal" tabindex="-1" aria-labelledby="polygonModalLabel" aria-hidden="true">
@@ -197,7 +198,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">{{ t('config.cancel') }}</button>
-        <button type="button" class="btn btn-sm btn-primary" id="btn-save-zone" disabled>{{ t('config.save_zone') }}</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-save-zone" disabled>{{ t('config.apply') }}</button>
       </div>
     </div>
   </div>
@@ -237,7 +238,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">{{ t('config.cancel') }}</button>
-        <button type="button" class="btn btn-sm btn-primary" id="btn-save-edit">{{ t('config.save') }}</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-save-edit">{{ t('config.apply') }}</button>
       </div>
     </div>
   </div>
@@ -275,9 +276,26 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // ── Load config ─────────────────────────────────────────
   var savedConfig = {};
+  const settings = document.getElementById('settings');
+  const notice = document.getElementById('save-ok');
+  function markDirty() {
+    notice.textContent = {{ t('config.unsaved')|tojson }};
+    notice.className = 'dirty';
+  }
+  document.querySelectorAll('#tg_token, #tg_chat, #lang').forEach(field => {
+    field.addEventListener('input', markDirty);
+  });
+  window.addEventListener('beforeunload', function(event) {
+    if (!notice.classList.contains('dirty')) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
 
   fetch('/config.json')
-    .then(function(r) { return r.json(); })
+    .then(function(r) {
+      if (!r.ok) throw Error(r.status);
+      return r.json();
+    })
     .then(function(data) {
       savedConfig = data;
       document.getElementById('tg_token').value = data.tg_token || '';
@@ -286,9 +304,12 @@ document.addEventListener('DOMContentLoaded', function() {
       langSel.value = data.lang || '';
       // config may hold a lang with no lang/*.json — otherwise the select is empty and saves ''
       if (langSel.selectedIndex < 0) langSel.value = {{ t('lang.code')|tojson }};
-      (data.streams || []).forEach(function(item) {
-        addStreamRow(item);
-      });
+      data.streams.forEach(addStreamRow);
+      settings.disabled = false;
+    })
+    .catch(function() {
+      notice.textContent = {{ t('config.load_error')|tojson }};
+      notice.className = 'visible text-danger';
     });
 
   // ── Add stream row ──────────────────────────────────────
@@ -340,6 +361,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (delBtn) {
       delBtn.closest('.stream-item').remove();
+      markDirty();
 
     } else if (zoneBtn) {
       e.preventDefault();
@@ -390,6 +412,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!showError(errEl, validateStream(label, url, null))) return;
 
     addStreamRow({label, url, ignore: []});
+    markDirty();
     document.getElementById('new-label').value = '';
     document.getElementById('new-url').value   = '';
     reveal(document.getElementById('new-url'), false);
@@ -414,7 +437,7 @@ document.addEventListener('DOMContentLoaded', function() {
     row.camera.label = newLabel;
     row.camera.url = newUrl;
     renderStream(row);
-
+    markDirty();
     editCamModal.hide();
   });
 
@@ -438,6 +461,7 @@ document.addEventListener('DOMContentLoaded', function() {
       config.streams.push(streamObj);
     });
 
+    settings.disabled = true;
     fetch('/config.save', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -447,12 +471,14 @@ document.addEventListener('DOMContentLoaded', function() {
       if (!r.ok) throw new Error(T.err_save);
       return r.json();
     })
-    .then(function() {
-      var el = document.getElementById('save-ok');
-      el.classList.add('visible');
-      setTimeout(function() { el.classList.remove('visible'); }, 2000);
+    .then(function(data) {
+      savedConfig = data;
+      notice.textContent = {{ t('config.saved')|tojson }};
+      notice.className = 'visible';
+      setTimeout(function() { notice.classList.remove('visible'); }, 2000);
     })
-    .catch(function() { alert(T.err_save); });
+    .catch(function() { alert(T.err_save); })
+    .finally(function() { settings.disabled = false; });
   });
 
   // ── Polygon editor ──────────────────────────────────────
@@ -672,6 +698,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     var row = document.querySelector('.stream-item[data-label="' + activeLabel + '"]');
     setZone(row, framePoints);
+    markDirty();
 
     polygonModal.hide();
   });
