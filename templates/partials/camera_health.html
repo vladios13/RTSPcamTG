@@ -3,6 +3,7 @@
   const statusText = {
     connecting: {{ t('camera.connecting')|tojson }},
     online: {{ t('camera.online')|tojson }},
+    stale: {{ t('camera.stale')|tojson }},
     offline: {{ t('camera.offline')|tojson }},
     unknown: {{ t('camera.unknown')|tojson }}
   };
@@ -20,14 +21,17 @@
     if (!img.complete) return;
     img.onerror = () => {
       img.removeAttribute('src');
-      img.nextElementSibling.textContent = statusText.unknown;
+      showHealth(card, null);
+      img.nextElementSibling.textContent = {{ t('camera.unavailable')|tojson }};
     };
     img.src = '/snapshot/' + encodeURIComponent(card.dataset.camera) + '?' + Date.now();
   }
 
   function showHealth(card, info) {
     const previous = card.dataset.status;
-    const status = info?.status || 'unknown';
+    let status = info?.status || 'unknown';
+    // Briefly distinguish a frozen frame from a prolonged outage.
+    if (status === 'offline' && info.age_ms != null && info.age_ms < 15000) status = 'stale';
     card.dataset.status = status;
     card.querySelector('.cam-status').textContent = statusText[status];
     card.querySelector('.cam-ts').textContent = formatAge(info?.age_ms);
@@ -43,6 +47,7 @@
     }
   }
 
+  const statsError = document.getElementById('stats-error');
   async function refreshStats() {
     try {
       const response = await fetch('/api/stats', {cache: 'no-store', signal: AbortSignal.timeout(5000)});
@@ -50,7 +55,9 @@
       const data = await response.json();
       cards.forEach(card => showHealth(card, data.cameras[card.dataset.camera]));
       if (typeof updateStats === 'function') updateStats(data);
+      statsError.hidden = true;
     } catch {
+      statsError.hidden = false;
       cards.forEach(card => showHealth(card, null));
     }
     setTimeout(refreshStats, 5000);

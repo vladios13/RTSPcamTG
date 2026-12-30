@@ -100,7 +100,7 @@
       width: 100%;
       display: block;
       aspect-ratio: 16 / 9;
-      object-fit: cover;
+      object-fit: contain;
       background: #0d0d14;
     }
     .camera-footer {
@@ -124,6 +124,7 @@
 
 <div class="page-wrap">
 
+  <div id="stats-error" class="alert alert-warning" role="alert" hidden>{{ t('camera.stats_error') }}</div>
   <!-- System stats (collapsible) -->
   <div class="stats-card mb-4">
     <button class="stats-toggle collapsed"
@@ -172,6 +173,11 @@
         </div>
       </a>
     </div>
+    {% else %}
+    <div class="text-center py-4">
+      <p>{{ t('index.empty') }}</p>
+      <a class="btn btn-outline-primary" href="/config">{{ t('index.configure') }}</a>
+    </div>
     {% endfor %}
   </div>
 
@@ -180,6 +186,12 @@
 <script src="/static/js/bootstrap.bundle.min.js"></script>
 <script>
   function updateStats(d) {
+        // Cards are rendered by Jinja. Refresh only when the configured set changes.
+        if (cards.length !== Object.keys(d.cameras).length ||
+            Array.from(cards).some(card => !Object.hasOwn(d.cameras, card.dataset.camera))) {
+          location.reload();
+          return;
+        }
         document.getElementById('s-alarms').textContent           = d.alarms;
         document.getElementById('s-processed').textContent        = d.processed;
         document.getElementById('s-skipped').textContent          = d.skipped;

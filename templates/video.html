@@ -53,6 +53,7 @@
 {% include 'partials/navbar.html' %}
 
 <div class="page-wrap" data-camera="{{tag}}">
+  <div id="stats-error" class="alert alert-warning" role="alert" hidden>{{ t('camera.stats_error') }}</div>
   <div class="cam-header">
     <h1 class="cam-title">{{tag}}</h1>
     <span class="cam-meta"><span class="cam-status"></span><span class="cam-ts"></span></span>

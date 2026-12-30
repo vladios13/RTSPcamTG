@@ -63,6 +63,13 @@
     .stream-actions { display: flex; align-items: center; gap: .35rem; flex-shrink: 0; }
     .stream-actions .btn { font-size: .75rem; padding: .2rem .55rem; border-radius: 6px; }
 
+    @media (max-width: 575px) {
+      .stream-item { flex-direction: column; align-items: stretch; }
+      .stream-label strong { overflow-wrap: anywhere; }
+      .stream-actions { flex-wrap: wrap; }
+      .stream-actions .btn { flex: 1; padding-block: .5rem; }
+    }
+
     /* ── Save notice ────────────────────────────────────── */
     #save-ok {
       font-size: .8rem;
@@ -72,6 +79,7 @@
       transition: opacity .3s;
     }
     #save-ok.visible { opacity: 1; }
+    #save-ok.dirty { opacity: 1; color: #92400e; text-align: right; }
 
     /* ── Polygon canvas ─────────────────────────────────── */
     #polygon-canvas { cursor: crosshair; display: block; max-width: 100%; }
@@ -93,18 +101,24 @@
 <body>
 
 {% set nav_actions %}
-  <span id="save-ok">{{ t('config.saved') }}</span>
+  <span id="save-ok" role="status"></span>
 {% endset %}
 {% include 'partials/navbar.html' %}
 
-<div class="page-wrap">
+{% macro secret(id, placeholder='') %}
+<div class="input-group">
+  <input type="password" class="form-control" id="{{ id }}" placeholder="{{ placeholder }}" autocomplete="new-password">
+  <button type="button" class="btn btn-outline-secondary btn-sm" aria-controls="{{ id }}" data-reveal>{{ t('config.show') }}</button>
+</div>
+{% endmacro %}
+<fieldset class="page-wrap" id="settings" disabled>
 
   <!-- Telegram -->
   <div class="config-card">
     <div class="section-label">Telegram</div>
     <div class="mb-3">
       <label class="form-label" for="tg_token">Bot API Token</label>
-      <input type="text" class="form-control" id="tg_token" placeholder="123456:ABC-DEF…">
+      {{ secret('tg_token', '123456:ABC-DEF…') }}
     </div>
     <div class="mb-0">
       <label class="form-label" for="tg_chat">Chat ID</label>
@@ -134,15 +148,14 @@
 
     <div id="add-stream-form">
       <div class="row g-2 align-items-end">
-        <div class="col-4">
+        <div class="col-12 col-sm-4">
           <label class="form-label mb-1" for="new-label" style="font-size:.78rem;">Label</label>
           <input type="text" class="form-control form-control-sm" id="new-label"
                  placeholder="camera_1" autocomplete="off">
         </div>
-        <div class="col">
+        <div class="col-12 col-sm">
           <label class="form-label mb-1" for="new-url" style="font-size:.78rem;">RTSP URL</label>
-          <input type="text" class="form-control form-control-sm" id="new-url"
-                 placeholder="rtsp://admin:pass@192.168.1.1:554/…" autocomplete="off">
+          {{ secret('new-url', 'rtsp://…') }}
         </div>
         <div class="col-auto">
           <button type="button" class="btn btn-sm btn-outline-primary" id="btn-add-stream">{{ t('config.add') }}</button>
@@ -158,7 +171,7 @@
     </button>
   </div>
 
-</div><!-- /page-wrap -->
+</fieldset><!-- /page-wrap -->
 
 <!-- ── Polygon editor modal ───────────────────────────── -->
 <div class="modal fade" id="polygonModal" tabindex="-1" aria-labelledby="polygonModalLabel" aria-hidden="true">
@@ -185,7 +198,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">{{ t('config.cancel') }}</button>
-        <button type="button" class="btn btn-sm btn-primary" id="btn-save-zone" disabled>{{ t('config.save_zone') }}</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-save-zone" disabled>{{ t('config.apply') }}</button>
       </div>
     </div>
   </div>
@@ -207,7 +220,7 @@
         </div>
         <div class="mb-0">
           <label class="form-label" for="edit-url">RTSP URL</label>
-          <input type="text" class="form-control" id="edit-url" autocomplete="off">
+          {{ secret('edit-url') }}
         </div>
         <div class="mt-3">
           <label class="form-label" for="edit-height">{{ t('config.min_height') }}</label>
@@ -225,7 +238,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">{{ t('config.cancel') }}</button>
-        <button type="button" class="btn btn-sm btn-primary" id="btn-save-edit">{{ t('config.save') }}</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-save-edit">{{ t('config.apply') }}</button>
       </div>
     </div>
   </div>
@@ -248,15 +261,41 @@ document.addEventListener('DOMContentLoaded', function() {
     err_save:      {{ t('config.err_save')|tojson }}
   };
 
+  function reveal(input, visible) {
+    input.type = visible ? 'text' : 'password';
+    input.nextElementSibling.textContent = visible ? {{ t('config.hide')|tojson }} : {{ t('config.show')|tojson }};
+  }
+  document.querySelectorAll('[data-reveal]').forEach(button => {
+    const input = button.previousElementSibling;
+    button.onclick = () => reveal(input, input.type === 'password');
+  });
+
   // ── Modal instances ─────────────────────────────────────
   var polygonModal = new bootstrap.Modal(document.getElementById('polygonModal'));
   var editCamModal = new bootstrap.Modal(document.getElementById('editCamModal'));
 
   // ── Load config ─────────────────────────────────────────
   var savedConfig = {};
+  const settings = document.getElementById('settings');
+  const notice = document.getElementById('save-ok');
+  function markDirty() {
+    notice.textContent = {{ t('config.unsaved')|tojson }};
+    notice.className = 'dirty';
+  }
+  document.querySelectorAll('#tg_token, #tg_chat, #lang').forEach(field => {
+    field.addEventListener('input', markDirty);
+  });
+  window.addEventListener('beforeunload', function(event) {
+    if (!notice.classList.contains('dirty')) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
 
   fetch('/config.json')
-    .then(function(r) { return r.json(); })
+    .then(function(r) {
+      if (!r.ok) throw Error(r.status);
+      return r.json();
+    })
     .then(function(data) {
       savedConfig = data;
       document.getElementById('tg_token').value = data.tg_token || '';
@@ -265,35 +304,52 @@ document.addEventListener('DOMContentLoaded', function() {
       langSel.value = data.lang || '';
       // config may hold a lang with no lang/*.json — otherwise the select is empty and saves ''
       if (langSel.selectedIndex < 0) langSel.value = {{ t('lang.code')|tojson }};
-      (data.streams || []).forEach(function(item) {
-        addStreamRow(item);
-      });
+      data.streams.forEach(addStreamRow);
+      settings.disabled = false;
+    })
+    .catch(function() {
+      notice.textContent = {{ t('config.load_error')|tojson }};
+      notice.className = 'visible text-danger';
     });
 
   // ── Add stream row ──────────────────────────────────────
+  function setZone(row, polygon) {
+    var hasZone = !!polygon?.length;
+    row.dataset.polygon = hasZone ? JSON.stringify(polygon) : '';
+    var badge = row.querySelector('.badge');
+    badge.className = 'badge ms-1 ' + (hasZone ? 'text-bg-success' : 'text-bg-secondary');
+    badge.textContent = hasZone ? T.zone : T.no_zone;
+  }
+
+  function renderStream(row) {
+    const {label, url} = row.camera;
+    row.dataset.label = label;
+    row.querySelector('strong').textContent = label;
+    const address = row.querySelector('small');
+    try {
+      address.textContent = 'rtsp://' + new URL(url).host;
+    } catch {
+      address.textContent = 'rtsp://…';
+    }
+  }
+
   function addStreamRow(camera) {
-    var {label, url, detect_in_polygon: polygon} = camera;
-    var badge = (polygon && polygon.length === 4)
-      ? '<span class="badge text-bg-success ms-1">' + T.zone + '</span>'
-      : '<span class="badge text-bg-secondary ms-1 badge-zone-empty">' + T.no_zone + '</span>';
 
     var div = document.createElement('div');
     div.className = 'stream-item';
     div.camera = camera;
-    div.dataset.label   = label;
-    div.dataset.url     = url;
-    div.dataset.polygon = (polygon && polygon.length) ? JSON.stringify(polygon) : '';
     div.innerHTML =
       '<span class="stream-label">' +
-        '<strong>' + label + '</strong>' + badge +
-        '<small>' + url + '</small>' +
+        '<strong></strong><span class="badge"></span><small></small>' +
       '</span>' +
       '<span class="stream-actions">' +
-        '<button class="btn btn-outline-secondary zone-btn" data-label="' + label + '">' + T.zone + '</button>' +
+        '<button class="btn btn-outline-secondary zone-btn">' + T.zone + '</button>' +
         '<button class="btn btn-outline-secondary edit-btn">' + T.edit + '</button>' +
         '<button class="btn btn-outline-danger delete-btn">' + T.delete + '</button>' +
       '</span>';
 
+    renderStream(div);
+    setZone(div, camera.detect_in_polygon);
     document.getElementById('streams').appendChild(div);
   }
 
@@ -305,16 +361,19 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (delBtn) {
       delBtn.closest('.stream-item').remove();
+      markDirty();
 
     } else if (zoneBtn) {
       e.preventDefault();
-      openPolygonEditor(zoneBtn.dataset.label);
+      openPolygonEditor(zoneBtn.closest('.stream-item').dataset.label);
 
     } else if (editBtn) {
       var item = editBtn.closest('.stream-item');
       document.getElementById('edit-original-label').value = item.dataset.label;
       document.getElementById('edit-label').value          = item.dataset.label;
-      document.getElementById('edit-url').value            = item.dataset.url;
+      const editUrl = document.getElementById('edit-url');
+      reveal(editUrl, false);
+      editUrl.value = item.camera.url;
       document.getElementById('edit-height').value = item.camera.min_box_height_px ?? 0;
       document.getElementById('edit-anchor').value = item.camera.zone_anchor ?? 'center';
       document.getElementById('edit-cam-error').classList.add('d-none');
@@ -353,8 +412,10 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!showError(errEl, validateStream(label, url, null))) return;
 
     addStreamRow({label, url, ignore: []});
+    markDirty();
     document.getElementById('new-label').value = '';
     document.getElementById('new-url').value   = '';
+    reveal(document.getElementById('new-url'), false);
   });
 
   // ── Edit stream ─────────────────────────────────────────
@@ -373,15 +434,10 @@ document.addEventListener('DOMContentLoaded', function() {
     var row = document.querySelector('.stream-item[data-label="' + origLabel + '"]');
     row.camera.min_box_height_px = height.valueAsNumber;
     row.camera.zone_anchor = document.getElementById('edit-anchor').value;
-    row.dataset.label = newLabel;
-    row.dataset.url   = newUrl;
-    row.querySelector('.zone-btn').dataset.label = newLabel;
-
-    var badgeHTML = row.querySelector('.badge').outerHTML;
-    row.querySelector('.stream-label').innerHTML =
-      '<strong>' + newLabel + '</strong>' + badgeHTML +
-      '<small>' + newUrl + '</small>';
-
+    row.camera.label = newLabel;
+    row.camera.url = newUrl;
+    renderStream(row);
+    markDirty();
     editCamModal.hide();
   });
 
@@ -397,8 +453,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
     document.querySelectorAll('.stream-item').forEach(function(item) {
       var streamObj = Object.assign({}, item.camera, {
-        label: item.dataset.label,
-        url:   item.dataset.url,
         detect_in_polygon: []
       });
       if (item.dataset.polygon) {
@@ -407,6 +461,7 @@ document.addEventListener('DOMContentLoaded', function() {
       config.streams.push(streamObj);
     });
 
+    settings.disabled = true;
     fetch('/config.save', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -416,12 +471,14 @@ document.addEventListener('DOMContentLoaded', function() {
       if (!r.ok) throw new Error(T.err_save);
       return r.json();
     })
-    .then(function() {
-      var el = document.getElementById('save-ok');
-      el.classList.add('visible');
-      setTimeout(function() { el.classList.remove('visible'); }, 2000);
+    .then(function(data) {
+      savedConfig = data;
+      notice.textContent = {{ t('config.saved')|tojson }};
+      notice.className = 'visible';
+      setTimeout(function() { notice.classList.remove('visible'); }, 2000);
     })
-    .catch(function() { alert(T.err_save); });
+    .catch(function() { alert(T.err_save); })
+    .finally(function() { settings.disabled = false; });
   });
 
   // ── Polygon editor ──────────────────────────────────────
@@ -444,6 +501,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function openPolygonEditor(label) {
     activeLabel = label;
+    canvasReady = false;
     points = [];
     document.getElementById('modal-cam-name').textContent = label;
 
@@ -472,7 +530,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
       if (pendingExistingPts.length === 4) {
         points = pendingExistingPts.map(function(p) {
-          return { cx: p[0] * scale, cy: p[1] * scale };
+          return { cx: p[0] * canvas.width / frameW, cy: p[1] * canvas.height / frameH };
         });
       }
       redraw();
@@ -533,7 +591,7 @@ document.addEventListener('DOMContentLoaded', function() {
   function updateUI() {
     var n = points.length;
     document.getElementById('point-count').textContent = T.points + ' ' + n + ' / 4';
-    document.getElementById('btn-save-zone').disabled  = n !== 4;
+    document.getElementById('btn-save-zone').disabled = n !== 4;
   }
 
   // ── Drag state ──────────────────────────────────────────
@@ -545,7 +603,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function getCanvasPos(e) {
     var rect = canvas.getBoundingClientRect();
-    return { cx: e.clientX - rect.left, cy: e.clientY - rect.top };
+    return {
+      cx: (e.clientX - rect.left) * canvas.width / rect.width,
+      cy: (e.clientY - rect.top) * canvas.height / rect.height
+    };
   }
 
   function hitPointIndex(pos) {
@@ -625,6 +686,7 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('btn-clear-zone').addEventListener('click', function() {
     points = [];
     redraw();
+    document.getElementById('btn-save-zone').disabled = !canvasReady || !pendingExistingPts.length;
   });
 
   document.getElementById('btn-save-zone').addEventListener('click', function() {
@@ -635,11 +697,8 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     var row = document.querySelector('.stream-item[data-label="' + activeLabel + '"]');
-    row.dataset.polygon = JSON.stringify(framePoints);
-
-    var badge = row.querySelector('.badge');
-    badge.className   = 'badge text-bg-success ms-1';
-    badge.textContent = T.zone;
+    setZone(row, framePoints);
+    markDirty();
 
     polygonModal.hide();
   });

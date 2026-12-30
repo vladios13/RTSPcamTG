@@ -19,11 +19,11 @@
   --text:          #1a1d2e;   /* заголовки */
   --text-soft:     #374151;   /* основной текст */
   --text-mid:      #6b7280;   /* второстепенный */
-  --text-muted:    #9ca3af;   /* подписи, хинты */
-  --muted:         #6c757d;   /* alias для мелких подписей */
+  --text-muted:    #596579;   /* подписи, хинты */
+  --muted:         var(--text-muted);   /* alias для мелких подписей */
 
   --frame-bg:      #0d0d14;   /* фон под видеокадром */
-  --ok:            #22c55e;   /* успех */
+  --ok:            #15803d;   /* успех */
 }
 
 body { background: var(--bg); font-family: var(--font); }
@@ -61,6 +61,7 @@ body { background: var(--bg); font-family: var(--font); }
 .cam-status { font-weight: 700; color: var(--text-mid); white-space: nowrap; }
 .cam-status::before { content: ''; display: inline-block; width: .6em; height: .6em; border-radius: 50%; margin-right: .4em; background: var(--dot, #94a3b8); }
 [data-status="online"] { --dot: #16a34a; }
+[data-status="stale"] { --dot: #ea580c; }
 [data-status="connecting"] { --dot: #eab308; }
 [data-status="offline"] { --dot: #dc2626; }
 [data-camera]:not([data-status="online"]) img { filter: brightness(.55); }
