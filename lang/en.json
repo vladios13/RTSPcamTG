@@ -8,6 +8,7 @@
   "nav.home": "← Home",
   "camera.connecting": "Connecting",
   "camera.online": "Online",
+  "camera.stale": "Stale frame",
   "camera.offline": "Offline",
   "camera.waiting": "Waiting for a frame…",
   "camera.unavailable": "Camera unavailable",

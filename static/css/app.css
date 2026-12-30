@@ -61,6 +61,7 @@ body { background: var(--bg); font-family: var(--font); }
 .cam-status { font-weight: 700; color: var(--text-mid); white-space: nowrap; }
 .cam-status::before { content: ''; display: inline-block; width: .6em; height: .6em; border-radius: 50%; margin-right: .4em; background: var(--dot, #94a3b8); }
 [data-status="online"] { --dot: #16a34a; }
+[data-status="stale"] { --dot: #ea580c; }
 [data-status="connecting"] { --dot: #eab308; }
 [data-status="offline"] { --dot: #dc2626; }
 [data-camera]:not([data-status="online"]) img { filter: brightness(.55); }
