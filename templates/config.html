@@ -63,6 +63,13 @@
     .stream-actions { display: flex; align-items: center; gap: .35rem; flex-shrink: 0; }
     .stream-actions .btn { font-size: .75rem; padding: .2rem .55rem; border-radius: 6px; }
 
+    @media (max-width: 575px) {
+      .stream-item { flex-direction: column; align-items: stretch; }
+      .stream-label strong { overflow-wrap: anywhere; }
+      .stream-actions { flex-wrap: wrap; }
+      .stream-actions .btn { flex: 1; padding-block: .5rem; }
+    }
+
     /* ── Save notice ────────────────────────────────────── */
     #save-ok {
       font-size: .8rem;
@@ -134,12 +141,12 @@
 
     <div id="add-stream-form">
       <div class="row g-2 align-items-end">
-        <div class="col-4">
+        <div class="col-12 col-sm-4">
           <label class="form-label mb-1" for="new-label" style="font-size:.78rem;">Label</label>
           <input type="text" class="form-control form-control-sm" id="new-label"
                  placeholder="camera_1" autocomplete="off">
         </div>
-        <div class="col">
+        <div class="col-12 col-sm">
           <label class="form-label mb-1" for="new-url" style="font-size:.78rem;">RTSP URL</label>
           <input type="text" class="form-control form-control-sm" id="new-url"
                  placeholder="rtsp://admin:pass@192.168.1.1:554/…" autocomplete="off">
