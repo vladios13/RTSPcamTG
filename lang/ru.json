@@ -45,6 +45,8 @@
   "config.interface": "Интерфейс",
   "config.language": "Язык",
   "config.saved": "Сохранено",
+  "config.show": "Показать",
+  "config.hide": "Скрыть",
   "config.add": "+ Добавить",
   "config.save": "Сохранить",
   "config.cancel": "Отмена",

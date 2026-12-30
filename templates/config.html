@@ -104,6 +104,12 @@
 {% endset %}
 {% include 'partials/navbar.html' %}
 
+{% macro secret(id, placeholder='') %}
+<div class="input-group">
+  <input type="password" class="form-control" id="{{ id }}" placeholder="{{ placeholder }}" autocomplete="new-password">
+  <button type="button" class="btn btn-outline-secondary btn-sm" aria-controls="{{ id }}" data-reveal>{{ t('config.show') }}</button>
+</div>
+{% endmacro %}
 <div class="page-wrap">
 
   <!-- Telegram -->
@@ -111,7 +117,7 @@
     <div class="section-label">Telegram</div>
     <div class="mb-3">
       <label class="form-label" for="tg_token">Bot API Token</label>
-      <input type="text" class="form-control" id="tg_token" placeholder="123456:ABC-DEF…">
+      {{ secret('tg_token', '123456:ABC-DEF…') }}
     </div>
     <div class="mb-0">
       <label class="form-label" for="tg_chat">Chat ID</label>
@@ -148,8 +154,7 @@
         </div>
         <div class="col-12 col-sm">
           <label class="form-label mb-1" for="new-url" style="font-size:.78rem;">RTSP URL</label>
-          <input type="text" class="form-control form-control-sm" id="new-url"
-                 placeholder="rtsp://admin:pass@192.168.1.1:554/…" autocomplete="off">
+          {{ secret('new-url', 'rtsp://…') }}
         </div>
         <div class="col-auto">
           <button type="button" class="btn btn-sm btn-outline-primary" id="btn-add-stream">{{ t('config.add') }}</button>
@@ -214,7 +219,7 @@
         </div>
         <div class="mb-0">
           <label class="form-label" for="edit-url">RTSP URL</label>
-          <input type="text" class="form-control" id="edit-url" autocomplete="off">
+          {{ secret('edit-url') }}
         </div>
         <div class="mt-3">
           <label class="form-label" for="edit-height">{{ t('config.min_height') }}</label>
@@ -255,6 +260,15 @@ document.addEventListener('DOMContentLoaded', function() {
     err_save:      {{ t('config.err_save')|tojson }}
   };
 
+  function reveal(input, visible) {
+    input.type = visible ? 'text' : 'password';
+    input.nextElementSibling.textContent = visible ? {{ t('config.hide')|tojson }} : {{ t('config.show')|tojson }};
+  }
+  document.querySelectorAll('[data-reveal]').forEach(button => {
+    const input = button.previousElementSibling;
+    button.onclick = () => reveal(input, input.type === 'password');
+  });
+
   // ── Modal instances ─────────────────────────────────────
   var polygonModal = new bootstrap.Modal(document.getElementById('polygonModal'));
   var editCamModal = new bootstrap.Modal(document.getElementById('editCamModal'));
@@ -286,26 +300,35 @@ document.addEventListener('DOMContentLoaded', function() {
     badge.textContent = hasZone ? T.zone : T.no_zone;
   }
 
+  function renderStream(row) {
+    const {label, url} = row.camera;
+    row.dataset.label = label;
+    row.querySelector('strong').textContent = label;
+    const address = row.querySelector('small');
+    try {
+      address.textContent = 'rtsp://' + new URL(url).host;
+    } catch {
+      address.textContent = 'rtsp://…';
+    }
+  }
+
   function addStreamRow(camera) {
-    var {label, url, detect_in_polygon: polygon} = camera;
 
     var div = document.createElement('div');
     div.className = 'stream-item';
     div.camera = camera;
-    div.dataset.label   = label;
-    div.dataset.url     = url;
     div.innerHTML =
       '<span class="stream-label">' +
-        '<strong>' + label + '</strong><span class="badge"></span>' +
-        '<small>' + url + '</small>' +
+        '<strong></strong><span class="badge"></span><small></small>' +
       '</span>' +
       '<span class="stream-actions">' +
-        '<button class="btn btn-outline-secondary zone-btn" data-label="' + label + '">' + T.zone + '</button>' +
+        '<button class="btn btn-outline-secondary zone-btn">' + T.zone + '</button>' +
         '<button class="btn btn-outline-secondary edit-btn">' + T.edit + '</button>' +
         '<button class="btn btn-outline-danger delete-btn">' + T.delete + '</button>' +
       '</span>';
 
-    setZone(div, polygon);
+    renderStream(div);
+    setZone(div, camera.detect_in_polygon);
     document.getElementById('streams').appendChild(div);
   }
 
@@ -320,13 +343,15 @@ document.addEventListener('DOMContentLoaded', function() {
 
     } else if (zoneBtn) {
       e.preventDefault();
-      openPolygonEditor(zoneBtn.dataset.label);
+      openPolygonEditor(zoneBtn.closest('.stream-item').dataset.label);
 
     } else if (editBtn) {
       var item = editBtn.closest('.stream-item');
       document.getElementById('edit-original-label').value = item.dataset.label;
       document.getElementById('edit-label').value          = item.dataset.label;
-      document.getElementById('edit-url').value            = item.dataset.url;
+      const editUrl = document.getElementById('edit-url');
+      reveal(editUrl, false);
+      editUrl.value = item.camera.url;
       document.getElementById('edit-height').value = item.camera.min_box_height_px ?? 0;
       document.getElementById('edit-anchor').value = item.camera.zone_anchor ?? 'center';
       document.getElementById('edit-cam-error').classList.add('d-none');
@@ -367,6 +392,7 @@ document.addEventListener('DOMContentLoaded', function() {
     addStreamRow({label, url, ignore: []});
     document.getElementById('new-label').value = '';
     document.getElementById('new-url').value   = '';
+    reveal(document.getElementById('new-url'), false);
   });
 
   // ── Edit stream ─────────────────────────────────────────
@@ -385,14 +411,9 @@ document.addEventListener('DOMContentLoaded', function() {
     var row = document.querySelector('.stream-item[data-label="' + origLabel + '"]');
     row.camera.min_box_height_px = height.valueAsNumber;
     row.camera.zone_anchor = document.getElementById('edit-anchor').value;
-    row.dataset.label = newLabel;
-    row.dataset.url   = newUrl;
-    row.querySelector('.zone-btn').dataset.label = newLabel;
-
-    var badgeHTML = row.querySelector('.badge').outerHTML;
-    row.querySelector('.stream-label').innerHTML =
-      '<strong>' + newLabel + '</strong>' + badgeHTML +
-      '<small>' + newUrl + '</small>';
+    row.camera.label = newLabel;
+    row.camera.url = newUrl;
+    renderStream(row);
 
     editCamModal.hide();
   });
@@ -409,8 +430,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
     document.querySelectorAll('.stream-item').forEach(function(item) {
       var streamObj = Object.assign({}, item.camera, {
-        label: item.dataset.label,
-        url:   item.dataset.url,
         detect_in_polygon: []
       });
       if (item.dataset.polygon) {

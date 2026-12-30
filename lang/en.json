@@ -45,6 +45,8 @@
   "config.interface": "Interface",
   "config.language": "Language",
   "config.saved": "Saved",
+  "config.show": "Show",
+  "config.hide": "Hide",
   "config.add": "+ Add",
   "config.save": "Save",
   "config.cancel": "Cancel",
