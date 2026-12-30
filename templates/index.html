@@ -180,6 +180,12 @@
 <script src="/static/js/bootstrap.bundle.min.js"></script>
 <script>
   function updateStats(d) {
+        // Cards are rendered by Jinja. Refresh only when the configured set changes.
+        if (cards.length !== Object.keys(d.cameras).length ||
+            Array.from(cards).some(card => !Object.hasOwn(d.cameras, card.dataset.camera))) {
+          location.reload();
+          return;
+        }
         document.getElementById('s-alarms').textContent           = d.alarms;
         document.getElementById('s-processed').textContent        = d.processed;
         document.getElementById('s-skipped').textContent          = d.skipped;
