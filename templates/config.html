@@ -278,21 +278,25 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
   // ── Add stream row ──────────────────────────────────────
+  function setZone(row, polygon) {
+    var hasZone = !!polygon?.length;
+    row.dataset.polygon = hasZone ? JSON.stringify(polygon) : '';
+    var badge = row.querySelector('.badge');
+    badge.className = 'badge ms-1 ' + (hasZone ? 'text-bg-success' : 'text-bg-secondary');
+    badge.textContent = hasZone ? T.zone : T.no_zone;
+  }
+
   function addStreamRow(camera) {
     var {label, url, detect_in_polygon: polygon} = camera;
-    var badge = (polygon && polygon.length === 4)
-      ? '<span class="badge text-bg-success ms-1">' + T.zone + '</span>'
-      : '<span class="badge text-bg-secondary ms-1 badge-zone-empty">' + T.no_zone + '</span>';
 
     var div = document.createElement('div');
     div.className = 'stream-item';
     div.camera = camera;
     div.dataset.label   = label;
     div.dataset.url     = url;
-    div.dataset.polygon = (polygon && polygon.length) ? JSON.stringify(polygon) : '';
     div.innerHTML =
       '<span class="stream-label">' +
-        '<strong>' + label + '</strong>' + badge +
+        '<strong>' + label + '</strong><span class="badge"></span>' +
         '<small>' + url + '</small>' +
       '</span>' +
       '<span class="stream-actions">' +
@@ -301,6 +305,7 @@ document.addEventListener('DOMContentLoaded', function() {
         '<button class="btn btn-outline-danger delete-btn">' + T.delete + '</button>' +
       '</span>';
 
+    setZone(div, polygon);
     document.getElementById('streams').appendChild(div);
   }
 
@@ -451,6 +456,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function openPolygonEditor(label) {
     activeLabel = label;
+    canvasReady = false;
     points = [];
     document.getElementById('modal-cam-name').textContent = label;
 
@@ -540,7 +546,7 @@ document.addEventListener('DOMContentLoaded', function() {
   function updateUI() {
     var n = points.length;
     document.getElementById('point-count').textContent = T.points + ' ' + n + ' / 4';
-    document.getElementById('btn-save-zone').disabled  = n !== 4;
+    document.getElementById('btn-save-zone').disabled = n !== 4;
   }
 
   // ── Drag state ──────────────────────────────────────────
@@ -632,6 +638,7 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('btn-clear-zone').addEventListener('click', function() {
     points = [];
     redraw();
+    document.getElementById('btn-save-zone').disabled = !canvasReady || !pendingExistingPts.length;
   });
 
   document.getElementById('btn-save-zone').addEventListener('click', function() {
@@ -642,11 +649,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     var row = document.querySelector('.stream-item[data-label="' + activeLabel + '"]');
-    row.dataset.polygon = JSON.stringify(framePoints);
-
-    var badge = row.querySelector('.badge');
-    badge.className   = 'badge text-bg-success ms-1';
-    badge.textContent = T.zone;
+    setZone(row, framePoints);
 
     polygonModal.hide();
   });
