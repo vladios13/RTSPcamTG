@@ -19,11 +19,11 @@
   --text:          #1a1d2e;   /* заголовки */
   --text-soft:     #374151;   /* основной текст */
   --text-mid:      #6b7280;   /* второстепенный */
-  --text-muted:    #9ca3af;   /* подписи, хинты */
-  --muted:         #6c757d;   /* alias для мелких подписей */
+  --text-muted:    #596579;   /* подписи, хинты */
+  --muted:         var(--text-muted);   /* alias для мелких подписей */
 
   --frame-bg:      #0d0d14;   /* фон под видеокадром */
-  --ok:            #22c55e;   /* успех */
+  --ok:            #15803d;   /* успех */
 }
 
 body { background: var(--bg); font-family: var(--font); }
