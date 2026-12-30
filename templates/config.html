@@ -485,7 +485,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
       if (pendingExistingPts.length === 4) {
         points = pendingExistingPts.map(function(p) {
-          return { cx: p[0] * scale, cy: p[1] * scale };
+          return { cx: p[0] * canvas.width / frameW, cy: p[1] * canvas.height / frameH };
         });
       }
       redraw();
@@ -558,7 +558,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function getCanvasPos(e) {
     var rect = canvas.getBoundingClientRect();
-    return { cx: e.clientX - rect.left, cy: e.clientY - rect.top };
+    return {
+      cx: (e.clientX - rect.left) * canvas.width / rect.width,
+      cy: (e.clientY - rect.top) * canvas.height / rect.height
+    };
   }
 
   function hitPointIndex(pos) {
