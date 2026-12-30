@@ -124,6 +124,7 @@
 
 <div class="page-wrap">
 
+  <div id="stats-error" class="alert alert-warning" role="alert" hidden>{{ t('camera.stats_error') }}</div>
   <!-- System stats (collapsible) -->
   <div class="stats-card mb-4">
     <button class="stats-toggle collapsed"
@@ -171,6 +172,11 @@
           </span>
         </div>
       </a>
+    </div>
+    {% else %}
+    <div class="text-center py-4">
+      <p>{{ t('index.empty') }}</p>
+      <a class="btn btn-outline-primary" href="/config">{{ t('index.configure') }}</a>
     </div>
     {% endfor %}
   </div>

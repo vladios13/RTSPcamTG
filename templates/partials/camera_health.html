@@ -47,6 +47,7 @@
     }
   }
 
+  const statsError = document.getElementById('stats-error');
   async function refreshStats() {
     try {
       const response = await fetch('/api/stats', {cache: 'no-store', signal: AbortSignal.timeout(5000)});
@@ -54,7 +55,9 @@
       const data = await response.json();
       cards.forEach(card => showHealth(card, data.cameras[card.dataset.camera]));
       if (typeof updateStats === 'function') updateStats(data);
+      statsError.hidden = true;
     } catch {
+      statsError.hidden = false;
       cards.forEach(card => showHealth(card, null));
     }
     setTimeout(refreshStats, 5000);
